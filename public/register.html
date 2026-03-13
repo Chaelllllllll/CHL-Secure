@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHL Secure — Register</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={darkMode:'class'}</script>
+<style>
+  body{background:#0a0f1e;font-family:'Inter',system-ui,sans-serif}
+  .glass{background:rgba(15,23,42,0.8);backdrop-filter:blur(12px);border:1px solid rgba(99,102,241,0.2)}
+  .btn-primary{background:linear-gradient(135deg,#6366f1,#8b5cf6);transition:all .2s}
+  .btn-primary:hover{background:linear-gradient(135deg,#4f46e5,#7c3aed);transform:translateY(-1px)}
+  .btn-secondary{background:rgba(30,41,59,0.8);border:1px solid #334155;transition:all .2s}
+  .btn-secondary:hover{border-color:#6366f1;background:rgba(99,102,241,0.1)}
+  .input-field{background:rgba(30,41,59,0.7);border:1px solid #334155;color:#f1f5f9;transition:border-color .2s}
+  .input-field:focus{border-color:#6366f1;outline:none;box-shadow:0 0 0 3px rgba(99,102,241,0.1)}
+  .bg-grid{background-image:linear-gradient(rgba(99,102,241,0.05) 1px,transparent 1px),linear-gradient(90deg,rgba(99,102,241,0.05) 1px,transparent 1px);background-size:40px 40px}
+  .code-digit{background:rgba(30,41,59,0.9);border:2px solid #334155;color:#f1f5f9;font-size:1.5rem;font-weight:700;text-align:center;width:48px;height:60px;border-radius:8px;transition:border-color .2s}
+  .code-digit:focus{border-color:#6366f1;outline:none}
+</style>
+</head>
+<body class="bg-grid min-h-screen flex items-center justify-center p-4">
+
+<div class="fixed inset-0 overflow-hidden pointer-events-none">
+  <div class="absolute -top-40 -right-40 w-96 h-96 bg-purple-600 rounded-full opacity-10 blur-3xl"></div>
+  <div class="absolute -bottom-40 -left-40 w-96 h-96 bg-indigo-600 rounded-full opacity-10 blur-3xl"></div>
+</div>
+
+<div class="w-full max-w-md relative z-10">
+
+  <div class="text-center mb-8">
+    <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-indigo-600 bg-opacity-20 border border-indigo-500 border-opacity-40 mb-4">
+      <svg class="w-8 h-8 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/>
+      </svg>
+    </div>
+    <h1 class="text-3xl font-bold text-white">CHL SECURE</h1>
+    <p class="text-slate-400 mt-1 text-sm">Create your admin account</p>
+  </div>
+
+  <!-- Step 1: Register Form -->
+  <div id="registerStep" class="glass rounded-2xl p-8 shadow-2xl">
+    <h2 class="text-xl font-semibold text-white mb-1">Create account</h2>
+    <p class="text-slate-400 text-sm mb-6">The first account created becomes the <span class="text-indigo-400 font-medium">owner</span>.</p>
+
+    <div id="regAlert" class="hidden mb-4 px-4 py-3 rounded-lg text-sm font-medium"></div>
+
+    <form id="registerForm" class="space-y-4">
+      <div>
+        <label class="block text-sm text-slate-400 mb-1.5">Username</label>
+        <input id="username" type="text" placeholder="moderator_name" autocomplete="username"
+          class="input-field w-full px-4 py-3 rounded-xl text-sm placeholder-slate-600">
+        <p class="text-xs text-slate-500 mt-1">3–24 characters. Letters, numbers, underscores only.</p>
+      </div>
+      <div>
+        <label class="block text-sm text-slate-400 mb-1.5">Email address</label>
+        <input id="regEmail" type="email" placeholder="admin@example.com"
+          class="input-field w-full px-4 py-3 rounded-xl text-sm placeholder-slate-600">
+      </div>
+      <div>
+        <label class="block text-sm text-slate-400 mb-1.5">Password</label>
+        <input id="regPassword" type="password" placeholder="Minimum 8 characters"
+          class="input-field w-full px-4 py-3 rounded-xl text-sm placeholder-slate-600">
+        <div id="strengthBar" class="mt-2 grid grid-cols-4 gap-1">
+          <div class="h-1 rounded-full bg-slate-700" id="s1"></div>
+          <div class="h-1 rounded-full bg-slate-700" id="s2"></div>
+          <div class="h-1 rounded-full bg-slate-700" id="s3"></div>
+          <div class="h-1 rounded-full bg-slate-700" id="s4"></div>
+        </div>
+      </div>
+
+      <button type="submit" id="regBtn" class="btn-primary w-full py-3 rounded-xl text-white font-semibold text-sm">
+        Create account
+      </button>
+    </form>
+
+    <div class="mt-6 pt-6 border-t border-slate-800 text-center">
+      <span class="text-slate-500 text-sm">Already have an account? </span>
+      <a href="/" class="text-indigo-400 hover:text-indigo-300 text-sm font-medium">Sign in</a>
+    </div>
+  </div>
+
+  <!-- Step 2: Verification Form -->
+  <div id="verifyStep" class="glass rounded-2xl p-8 shadow-2xl hidden">
+    <div class="text-center mb-6">
+      <div class="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-green-600 bg-opacity-20 border border-green-500 border-opacity-40 mb-3">
+        <svg class="w-7 h-7 text-green-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/>
+        </svg>
+      </div>
+      <h2 class="text-xl font-semibold text-white">Check your email</h2>
+      <p class="text-slate-400 text-sm mt-2">We sent a 6-digit code to <span id="sentTo" class="text-indigo-400 font-medium"></span></p>
+    </div>
+
+    <div id="verifyAlert" class="hidden mb-4 px-4 py-3 rounded-lg text-sm font-medium"></div>
+
+    <form id="verifyForm" class="space-y-6">
+      <div>
+        <label class="block text-sm text-slate-400 mb-3 text-center">Enter verification code</label>
+        <div class="flex justify-center gap-2" id="codeInputs">
+          <input class="code-digit" maxlength="1" inputmode="numeric" pattern="[0-9]">
+          <input class="code-digit" maxlength="1" inputmode="numeric" pattern="[0-9]">
+          <input class="code-digit" maxlength="1" inputmode="numeric" pattern="[0-9]">
+          <input class="code-digit" maxlength="1" inputmode="numeric" pattern="[0-9]">
+          <input class="code-digit" maxlength="1" inputmode="numeric" pattern="[0-9]">
+          <input class="code-digit" maxlength="1" inputmode="numeric" pattern="[0-9]">
+        </div>
+      </div>
+
+      <button type="submit" id="verifyBtn" class="btn-primary w-full py-3 rounded-xl text-white font-semibold text-sm">
+        Verify email
+      </button>
+    </form>
+
+    <div class="mt-4 text-center">
+      <button onclick="resendCode()" class="text-slate-400 hover:text-indigo-400 text-sm transition-colors">
+        Didn't receive it? Resend code
+      </button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+let registeredEmail='';
+
+// Password strength
+document.getElementById('regPassword').addEventListener('input',function(){
+  const v=this.value;
+  const strength=[v.length>=8,/[A-Z]/.test(v),/[0-9]/.test(v),/[^a-zA-Z0-9]/.test(v)];
+  const colors=['bg-red-500','bg-orange-500','bg-yellow-500','bg-green-500'];
+  for(let i=0;i<4;i++){
+    const el=document.getElementById('s'+(i+1));
+    el.className='h-1 rounded-full '+(strength.slice(0,i+1).every(Boolean)?colors[i]:'bg-slate-700');
+  }
+});
+
+function showAlert(id,msg,type='error'){
+  const el=document.getElementById(id);
+  el.className=`mb-4 px-4 py-3 rounded-lg text-sm font-medium ${type==='success'?'bg-green-900 bg-opacity-50 border border-green-600 text-green-300':'bg-red-900 bg-opacity-50 border border-red-600 text-red-300'}`;
+  el.textContent=msg;el.classList.remove('hidden');
+}
+
+document.getElementById('registerForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const btn=document.getElementById('regBtn');
+  const username=document.getElementById('username').value.trim();
+  const email=document.getElementById('regEmail').value.trim();
+  const password=document.getElementById('regPassword').value;
+  if(!username||!email||!password){showAlert('regAlert','Please fill in all fields.');return;}
+  btn.disabled=true;btn.textContent='Creating account...';
+  try{
+    const r=await fetch('/api/auth/register',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email,username,password})
+    });
+    const d=await r.json();
+    if(!r.ok){showAlert('regAlert',d.error||'Registration failed.');btn.disabled=false;btn.textContent='Create account';return;}
+    registeredEmail=email;
+    document.getElementById('sentTo').textContent=email;
+    document.getElementById('registerStep').classList.add('hidden');
+    document.getElementById('verifyStep').classList.remove('hidden');
+    document.querySelectorAll('.code-digit')[0].focus();
+  }catch(err){
+    showAlert('regAlert','Network error. Is the server running?');
+    btn.disabled=false;btn.textContent='Create account';
+  }
+});
+
+// Code digit auto-advance
+const digits=document.querySelectorAll('.code-digit');
+digits.forEach((d,i)=>{
+  d.addEventListener('input',()=>{if(d.value&&i<5)digits[i+1].focus();});
+  d.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!d.value&&i>0)digits[i-1].focus();});
+  d.addEventListener('paste',e=>{
+    const paste=e.clipboardData.getData('text').replace(/\D/g,'').slice(0,6);
+    paste.split('').forEach((ch,idx)=>{if(digits[idx])digits[idx].value=ch;});
+    if(digits[paste.length-1])digits[paste.length-1].focus();
+    e.preventDefault();
+  });
+});
+
+document.getElementById('verifyForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const btn=document.getElementById('verifyBtn');
+  const code=[...digits].map(d=>d.value).join('');
+  if(code.length!==6){showAlert('verifyAlert','Enter the full 6-digit code.');return;}
+  btn.disabled=true;btn.textContent='Verifying...';
+  try{
+    const r=await fetch('/api/auth/verify',{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({email:registeredEmail,code})
+    });
+    const d=await r.json();
+    if(!r.ok){showAlert('verifyAlert',d.error||'Verification failed.');btn.disabled=false;btn.textContent='Verify email';return;}
+    showAlert('verifyAlert','Email verified! Redirecting to login...','success');
+    setTimeout(()=>window.location.href='/',2000);
+  }catch(err){
+    showAlert('verifyAlert','Network error.');
+    btn.disabled=false;btn.textContent='Verify email';
+  }
+});
+
+async function resendCode(){
+  if(!registeredEmail)return;
+  // Re-register to get a new code (simplest approach)
+  alert('Please register again to receive a new code.');
+  document.getElementById('verifyStep').classList.add('hidden');
+  document.getElementById('registerStep').classList.remove('hidden');
+}
+</script>
+</body>
+</html>

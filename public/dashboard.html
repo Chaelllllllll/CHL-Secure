@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHL Secure — Dashboard</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={darkMode:'class'}</script>
+<style>
+  *{box-sizing:border-box}
+  body{background:#0a0f1e;font-family:'Inter',system-ui,sans-serif;color:#f1f5f9}
+  ::-webkit-scrollbar{width:6px;height:6px}
+  ::-webkit-scrollbar-track{background:#0f172a}
+  ::-webkit-scrollbar-thumb{background:#334155;border-radius:3px}
+  .sidebar{background:#0f172a;border-right:1px solid #1e293b;width:240px;flex-shrink:0}
+  .main{background:#0a0f1e;flex:1;overflow:hidden}
+  .card{background:#0f172a;border:1px solid #1e293b;border-radius:12px}
+  .input-field{background:#1e293b;border:1px solid #334155;color:#f1f5f9;border-radius:8px;padding:8px 12px;font-size:13px;transition:border-color .2s;outline:none}
+  .input-field:focus{border-color:#6366f1}
+  .btn-primary{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
+  .btn-primary:hover{opacity:.9;transform:translateY(-1px)}
+  .btn-danger{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
+  .btn-danger:hover{background:#991b1b}
+  .btn-success{background:#14532d;border:1px solid #166534;color:#86efac;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
+  .btn-success:hover{background:#166534}
+  .btn-ghost{background:transparent;border:1px solid #334155;color:#94a3b8;border-radius:8px;padding:7px 14px;font-size:13px;cursor:pointer;transition:all .2s}
+  .btn-ghost:hover{border-color:#6366f1;color:#a5b4fc}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:8px;cursor:pointer;transition:all .2s;color:#64748b;font-size:14px;font-weight:500;border:none;background:transparent;width:100%;text-align:left}
+  .nav-item:hover{background:#1e293b;color:#cbd5e1}
+  .nav-item.active{background:rgba(99,102,241,.15);color:#a5b4fc;border-left:3px solid #6366f1}
+  .badge{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600}
+  .badge-red{background:#450a0a;color:#fca5a5;border:1px solid #7f1d1d}
+  .badge-green{background:#052e16;color:#86efac;border:1px solid #14532d}
+  .badge-yellow{background:#451a03;color:#fdba74;border:1px solid #7c2d12}
+  .badge-purple{background:#2e1065;color:#c4b5fd;border:1px solid #5b21b6}
+  .badge-blue{background:#0c1a4b;color:#93c5fd;border:1px solid #1e3a8a}
+  .badge-gray{background:#1e293b;color:#94a3b8;border:1px solid #334155}
+  .log-row{border-bottom:1px solid #1e293b;transition:background .1s}
+  .log-row:hover{background:#111827}
+  .stat-card{background:linear-gradient(135deg,rgba(15,23,42,.9),rgba(30,41,59,.5));border:1px solid #1e293b;border-radius:12px;padding:20px}
+  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
+  .modal{background:#0f172a;border:1px solid #334155;border-radius:16px;padding:24px;width:100%;max-width:480px;z-index:51}
+  .tag-filter{padding:5px 12px;border-radius:20px;font-size:12px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#64748b;transition:all .15s}
+  .tag-filter.active{border-color:#6366f1;background:rgba(99,102,241,.15);color:#a5b4fc}
+  .tag-filter:hover{border-color:#4f46e5;color:#c7d2fe}
+  @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+  .fade-in{animation:fadeIn .2s ease-out}
+  .pulse-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;animation:pulseDot 2s infinite}
+  @keyframes pulseDot{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.4)}50%{box-shadow:0 0 0 6px rgba(34,197,94,0)}}
+  select{background:#1e293b;color:#f1f5f9;border:1px solid #334155}
+</style>
+</head>
+<body class="flex h-screen overflow-hidden">
+
+<!-- ── SIDEBAR ──────────────────────────────────────────────────── -->
+<aside class="sidebar flex flex-col" id="sidebar">
+  <!-- Logo -->
+  <div class="p-5 border-b border-slate-800">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-indigo-600 bg-opacity-25 border border-indigo-500 border-opacity-40 flex items-center justify-center flex-shrink-0">
+        <svg class="w-5 h-5 text-indigo-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="text-sm font-bold text-white tracking-wide">CHL SECURE</div>
+        <div class="flex items-center gap-1.5 mt-0.5">
+          <div class="pulse-dot"></div>
+          <span class="text-xs text-slate-500">Dashboard v2</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Nav -->
+  <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
+    <button class="nav-item active" onclick="showSection('overview')" data-section="overview">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
+      Overview
+    </button>
+    <button class="nav-item" onclick="showSection('logs')" data-section="logs">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+      All Logs
+    </button>
+    <button class="nav-item" onclick="showSection('exploits')" data-section="exploits">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+      Exploits
+    </button>
+    <button class="nav-item" onclick="showSection('players')" data-section="players">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"/></svg>
+      Players
+    </button>
+    <button class="nav-item" onclick="showSection('bans')" data-section="bans">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+      Bans
+    </button>
+    <button class="nav-item" onclick="showSection('chat')" data-section="chat">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+      Chat Logs
+    </button>
+    <button class="nav-item" onclick="showSection('server')" data-section="server">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14M5 12a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2M5 12a2 2 0 00-2 2v4a2 2 0 002 2h14a2 2 0 002-2v-4a2 2 0 00-2-2"/></svg>
+      Server Logs
+    </button>
+
+    <div class="pt-2 pb-1">
+      <div class="px-3 text-xs text-slate-600 uppercase tracking-wider font-medium">Security</div>
+    </div>
+    <button class="nav-item" onclick="showSection('alts')" data-section="alts">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+      Alt Accounts
+    </button>
+    <button class="nav-item" onclick="showSection('screening')" data-section="screening">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+      Screening
+    </button>
+    <button class="nav-item" onclick="showSection('gui')" data-section="gui">
+      <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+      GUI Injections
+    </button>
+  </nav>
+
+  <!-- User info -->
+  <div class="p-3 border-t border-slate-800">
+    <div class="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-800 cursor-pointer transition-colors">
+      <div class="w-8 h-8 rounded-full bg-indigo-700 flex items-center justify-center text-sm font-bold text-white" id="avatarInitial">?</div>
+      <div class="flex-1 min-w-0">
+        <div class="text-sm font-medium text-slate-200 truncate" id="sidebarUsername">Loading...</div>
+        <div class="text-xs text-slate-500" id="sidebarRole">—</div>
+      </div>
+      <button onclick="logout()" title="Logout" class="text-slate-600 hover:text-red-400 transition-colors">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+      </button>
+    </div>
+  </div>
+</aside>
+
+<!-- ── MAIN CONTENT ──────────────────────────────────────────────── -->
+<main class="main flex flex-col overflow-hidden">
+
+  <!-- Top bar -->
+  <div class="flex items-center justify-between px-6 py-4 border-b border-slate-800 flex-shrink-0">
+    <div>
+      <h1 class="text-lg font-bold text-white" id="pageTitle">Overview</h1>
+      <p class="text-xs text-slate-500 mt-0.5" id="pageSubtitle">Welcome back</p>
+    </div>
+    <div class="flex items-center gap-3">
+      <button onclick="refreshCurrent()" class="btn-ghost flex items-center gap-2 text-xs">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+        Refresh
+      </button>
+      <button onclick="openBanModal()" class="btn-primary flex items-center gap-2 text-xs">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+        Ban Player
+      </button>
+    </div>
+  </div>
+
+  <!-- Section content -->
+  <div class="flex-1 overflow-y-auto p-6" id="contentArea">
+    <div class="text-center py-20 text-slate-500">Loading...</div>
+  </div>
+</main>
+
+<!-- ── BAN MODAL ──────────────────────────────────────────────────── -->
+<div id="banModal" class="modal-overlay hidden">
+  <div class="modal fade-in">
+    <div class="flex items-center justify-between mb-5">
+      <h3 class="text-lg font-bold text-white">Ban Player</h3>
+      <button onclick="closeBanModal()" class="text-slate-500 hover:text-slate-300">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="banModalAlert" class="hidden mb-4 px-4 py-3 rounded-lg text-sm"></div>
+    <div class="space-y-4">
+      <div>
+        <label class="block text-xs text-slate-400 mb-1.5">Roblox User ID <span class="text-red-400">*</span></label>
+        <input id="banUserId" type="number" placeholder="e.g. 123456789" class="input-field w-full">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1.5">Username (optional, for display)</label>
+        <input id="banUsername" type="text" placeholder="PlayerName" class="input-field w-full">
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1.5">Reason <span class="text-red-400">*</span></label>
+        <textarea id="banReason" rows="2" placeholder="Describe the violation..." class="input-field w-full resize-none"></textarea>
+      </div>
+      <div>
+        <label class="block text-xs text-slate-400 mb-1.5">Duration</label>
+        <select id="banDuration" class="input-field w-full">
+          <option value="0">Permanent</option>
+          <option value="1">1 hour</option>
+          <option value="24">24 hours</option>
+          <option value="168">7 days</option>
+          <option value="720">30 days</option>
+        </select>
+      </div>
+      <div class="flex gap-3 pt-2">
+        <button onclick="closeBanModal()" class="btn-ghost flex-1">Cancel</button>
+        <button onclick="submitBan()" id="banSubmitBtn" class="btn-danger flex-1">Ban Player</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ── UNBAN CONFIRM MODAL ──────────────────────────────────────── -->
+<div id="unbanModal" class="modal-overlay hidden">
+  <div class="modal fade-in">
+    <h3 class="text-lg font-bold text-white mb-2">Unban Player</h3>
+    <p class="text-slate-400 text-sm mb-4">Are you sure you want to unban <strong id="unbanName" class="text-white"></strong>?</p>
+    <div id="unbanAlert" class="hidden mb-4 px-4 py-3 rounded-lg text-sm"></div>
+    <div class="flex gap-3">
+      <button onclick="closeUnbanModal()" class="btn-ghost flex-1">Cancel</button>
+      <button onclick="confirmUnban()" id="unbanConfirmBtn" class="btn-success flex-1">Confirm Unban</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════
+//  STATE & AUTH
+// ══════════════════════════════════════════════════════════════════
+const TOKEN = localStorage.getItem('chl_token');
+const USER  = JSON.parse(localStorage.getItem('chl_user') || '{}');
+let currentSection = 'overview';
+let unbanTargetId   = null;
+let currentPage     = 1;
+const PAGE_SIZE     = 50;
+
+if (!TOKEN) { window.location.href = '/'; }
+
+// Set sidebar user info
+document.getElementById('sidebarUsername').textContent = USER.username || '—';
+document.getElementById('sidebarRole').textContent     = USER.role     || '—';
+document.getElementById('avatarInitial').textContent   = (USER.username||'?')[0].toUpperCase();
+
+function logout() {
+  localStorage.removeItem('chl_token');
+  localStorage.removeItem('chl_user');
+  window.location.href = '/';
+}
+
+async function api(path, opts={}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'Authorization': `Bearer ${TOKEN}`, 'Content-Type': 'application/json', ...(opts.headers||{}) },
+  });
+  if (r.status === 401) { logout(); return null; }
+  return r.json();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  NAVIGATION
+// ══════════════════════════════════════════════════════════════════
+const SECTION_META = {
+  overview:  { title: 'Overview',       subtitle: 'Security summary — last 24 hours' },
+  logs:      { title: 'All Logs',       subtitle: 'Every event from all game servers' },
+  exploits:  { title: 'Exploit Alerts', subtitle: 'Anticheat and cheat detections' },
+  players:   { title: 'Player Logs',    subtitle: 'Join and leave events' },
+  bans:      { title: 'Ban Manager',    subtitle: 'Active bans and ban history' },
+  chat:      { title: 'Chat Logs',      subtitle: 'Chat events and violations' },
+  server:    { title: 'Server Logs',    subtitle: 'Server start and shutdown events' },
+  alts:      { title: 'Alt Detection',  subtitle: 'Accounts flagged as alts of banned users' },
+  screening: { title: 'Account Screening', subtitle: 'New account risk assessment results' },
+  gui:       { title: 'GUI Injections', subtitle: 'Executor GUI detections' },
+};
+
+function showSection(name) {
+  currentSection = name;
+  currentPage = 1;
+  document.querySelectorAll('.nav-item').forEach(el => {
+    el.classList.toggle('active', el.dataset.section === name);
+  });
+  const meta = SECTION_META[name] || { title: name, subtitle: '' };
+  document.getElementById('pageTitle').textContent    = meta.title;
+  document.getElementById('pageSubtitle').textContent = meta.subtitle;
+
+  if (name === 'overview') renderOverview();
+  else if (name === 'bans') renderBans();
+  else renderLogs(sectionToTypes(name));
+}
+
+function sectionToTypes(section) {
+  const map = {
+    logs:      [],
+    exploits:  ['exploit', 'ban', 'kick'],
+    players:   ['join', 'leave'],
+    chat:      ['chat', 'chat_violation'],
+    server:    ['server_start', 'server_stop'],
+    alts:      ['alt_detection'],
+    screening: ['screening_kick', 'screening_warn'],
+    gui:       ['gui_injection'],
+  };
+  return map[section] || [];
+}
+
+function refreshCurrent() { showSection(currentSection); }
+
+// ══════════════════════════════════════════════════════════════════
+//  OVERVIEW
+// ══════════════════════════════════════════════════════════════════
+async function renderOverview() {
+  const content = document.getElementById('contentArea');
+  content.innerHTML = '<div class="text-center py-20 text-slate-500">Loading stats...</div>';
+  const data = await api('/api/logs/stats');
+  if (!data) return;
+  const s = data.stats || {};
+  const total = Object.values(s).reduce((a,b)=>a+b,0);
+
+  const statCards = [
+    { label:'Total Events',    val: total,                     color:'border-indigo-700', icon:'📊' },
+    { label:'Exploits',        val: (s.exploit||0)+(s.ban||0), color:'border-red-700',    icon:'⚠️' },
+    { label:'Players Joined',  val: s.join||0,                 color:'border-green-700',  icon:'👤' },
+    { label:'Bans Issued',     val: s.ban||0,                  color:'border-orange-700', icon:'🔨' },
+    { label:'Chat Violations', val: s.chat_violation||0,       color:'border-yellow-700', icon:'💬' },
+    { label:'Alt Detections',  val: s.alt_detection||0,        color:'border-purple-700', icon:'🔗' },
+    { label:'GUI Injections',  val: s.gui_injection||0,        color:'border-pink-700',   icon:'🖥️' },
+    { label:'Account Kicks',   val: s.screening_kick||0,       color:'border-cyan-700',   icon:'🛡️' },
+  ];
+
+  content.innerHTML = `
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+      ${statCards.map(c=>`
+        <div class="stat-card border-l-4 ${c.color}">
+          <div class="text-2xl mb-1">${c.icon}</div>
+          <div class="text-2xl font-bold text-white">${c.val}</div>
+          <div class="text-xs text-slate-500 mt-1">${c.label}</div>
+          <div class="text-xs text-slate-600 mt-1">Last 24h</div>
+        </div>
+      `).join('')}
+    </div>
+    <div class="card p-4">
+      <h3 class="text-sm font-semibold text-slate-300 mb-4">Recent Events</h3>
+      <div id="recentLogs">Loading...</div>
+    </div>
+  `;
+  // Load recent logs
+  const logs = await api('/api/logs?limit=15');
+  if (logs && logs.logs) {
+    document.getElementById('recentLogs').innerHTML = renderLogTable(logs.logs, false);
+  }
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  LOG RENDERING
+// ══════════════════════════════════════════════════════════════════
+const TYPE_BADGES = {
+  join:            'badge-green',
+  leave:           'badge-gray',
+  ban:             'badge-red',
+  kick:            'badge-red',
+  unban:           'badge-green',
+  exploit:         'badge-red',
+  chat:            'badge-blue',
+  chat_violation:  'badge-yellow',
+  alt_detection:   'badge-purple',
+  gui_injection:   'badge-red',
+  screening_kick:  'badge-yellow',
+  screening_warn:  'badge-yellow',
+  server_start:    'badge-green',
+  server_stop:     'badge-gray',
+};
+
+function renderLogTable(logs, showBanBtn=true) {
+  if (!logs || logs.length === 0) return '<div class="text-center py-12 text-slate-500 text-sm">No logs found.</div>';
+  return `
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-slate-500 uppercase border-b border-slate-800">
+            <th class="pb-2 pr-4 text-left font-medium">Time</th>
+            <th class="pb-2 pr-4 text-left font-medium">Type</th>
+            <th class="pb-2 pr-4 text-left font-medium">Player</th>
+            <th class="pb-2 pr-4 text-left font-medium">Message</th>
+            <th class="pb-2 pr-4 text-left font-medium">Game</th>
+            ${showBanBtn ? '<th class="pb-2 text-left font-medium">Actions</th>' : ''}
+          </tr>
+        </thead>
+        <tbody>
+          ${logs.map(log=>{
+            const d = log.details || {};
+            const msg = log.message || d.detection || d.violation || d.reason || d.phrase || '—';
+            return `
+            <tr class="log-row">
+              <td class="py-2.5 pr-4 text-slate-500 whitespace-nowrap text-xs">${fmtDate(log.created_at)}</td>
+              <td class="py-2.5 pr-4"><span class="badge ${TYPE_BADGES[log.type]||'badge-gray'}">${log.type}</span></td>
+              <td class="py-2.5 pr-4">
+                ${log.player_name ? `
+                  <div class="text-slate-200 font-medium">${esc(log.player_name)}</div>
+                  ${log.player_id ? `<div class="text-slate-600 text-xs">${log.player_id}</div>` : ''}
+                ` : '<span class="text-slate-600">—</span>'}
+              </td>
+              <td class="py-2.5 pr-4 text-slate-400 max-w-xs truncate" title="${esc(msg)}">${esc(msg.slice(0,80))}</td>
+              <td class="py-2.5 pr-4 text-slate-500 text-xs">${esc(log.game_name||'—')}</td>
+              ${showBanBtn && log.player_id ? `
+                <td class="py-2.5">
+                  <button onclick="openBanModalFor(${log.player_id},'${esc(log.player_name||'')}')"
+                    class="text-xs text-red-400 hover:text-red-300 transition-colors">Ban</button>
+                </td>
+              ` : showBanBtn ? '<td></td>' : ''}
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function fmtDate(iso) {
+  const d = new Date(iso);
+  return d.toLocaleDateString()+' '+d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+}
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+async function renderLogs(types=[]) {
+  const content = document.getElementById('contentArea');
+  content.innerHTML = `
+    <div class="card p-4 mb-4">
+      <div class="flex flex-wrap gap-3 items-center">
+        <input type="text" id="searchPlayer" placeholder="Search player name..." class="input-field flex-1 min-w-0" oninput="delayedSearch()">
+        <input type="date" id="fromDate" class="input-field" onchange="doSearch()">
+        <span class="text-slate-600 text-sm">to</span>
+        <input type="date" id="toDate" class="input-field" onchange="doSearch()">
+        <button onclick="doSearch()" class="btn-primary text-xs">Search</button>
+        <button onclick="clearFilters()" class="btn-ghost text-xs">Clear</button>
+      </div>
+    </div>
+    <div class="card p-4">
+      <div id="logsTable"><div class="text-center py-12 text-slate-500">Loading...</div></div>
+      <div id="pagination" class="flex items-center justify-between mt-4 pt-4 border-t border-slate-800"></div>
+    </div>
+  `;
+  await loadLogs(types);
+}
+
+let searchTimeout;
+function delayedSearch() { clearTimeout(searchTimeout); searchTimeout=setTimeout(()=>doSearch(),400); }
+function doSearch() { currentPage=1; loadLogs(sectionToTypes(currentSection)); }
+function clearFilters() {
+  document.getElementById('searchPlayer').value='';
+  document.getElementById('fromDate').value='';
+  document.getElementById('toDate').value='';
+  doSearch();
+}
+
+async function loadLogs(types=[]) {
+  const player  = document.getElementById('searchPlayer')?.value?.trim()||'';
+  const from    = document.getElementById('fromDate')?.value||'';
+  const to      = document.getElementById('toDate')?.value||'';
+  let url = `/api/logs?page=${currentPage}&limit=${PAGE_SIZE}`;
+  if (types.length) url += `&type=${types.join(',')}`;
+  if (player) url += `&player_name=${encodeURIComponent(player)}`;
+  if (from)   url += `&from=${from}`;
+  if (to)     url += `&to=${to}T23:59:59`;
+
+  const data = await api(url);
+  if (!data) return;
+  document.getElementById('logsTable').innerHTML = renderLogTable(data.logs||[], true);
+  renderPagination(data.pagination, types);
+}
+
+function renderPagination(pg, types) {
+  if (!pg) return;
+  const el = document.getElementById('pagination');
+  const start = (pg.page-1)*pg.limit+1;
+  const end   = Math.min(pg.page*pg.limit, pg.total);
+  el.innerHTML = `
+    <span class="text-xs text-slate-500">${pg.total} total • showing ${start}–${end}</span>
+    <div class="flex gap-2">
+      <button onclick="changePage(-1,${JSON.stringify(types).replace(/"/g,"'")})"
+        class="btn-ghost text-xs px-3 ${pg.page<=1?'opacity-30 cursor-not-allowed':''}"
+        ${pg.page<=1?'disabled':''}>← Prev</button>
+      <span class="flex items-center px-3 text-xs text-slate-400">Page ${pg.page} / ${pg.totalPages||1}</span>
+      <button onclick="changePage(1,${JSON.stringify(types).replace(/"/g,"'")})"
+        class="btn-ghost text-xs px-3 ${pg.page>=pg.totalPages?'opacity-30 cursor-not-allowed':''}"
+        ${pg.page>=pg.totalPages?'disabled':''}>Next →</button>
+    </div>
+  `;
+}
+function changePage(delta, types) {
+  currentPage = Math.max(1, currentPage + delta);
+  loadLogs(types);
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  BAN MANAGER
+// ══════════════════════════════════════════════════════════════════
+async function renderBans() {
+  const content = document.getElementById('contentArea');
+  content.innerHTML = `
+    <div class="card p-4 mb-4">
+      <div class="flex flex-wrap gap-3 items-center">
+        <input type="text" id="banSearch" placeholder="Search by username..." class="input-field flex-1 min-w-0" oninput="delayedBanSearch()">
+        <label class="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" id="showAll" class="rounded" onchange="loadBans()">
+          <span class="text-sm text-slate-400">Show inactive bans</span>
+        </label>
+        <button onclick="openBanModal()" class="btn-danger text-xs flex items-center gap-1.5">
+          + Ban Player
+        </button>
+      </div>
+    </div>
+    <div class="card p-4">
+      <div id="bansTable"><div class="text-center py-12 text-slate-500">Loading...</div></div>
+      <div id="bansPagination" class="flex items-center justify-between mt-4 pt-4 border-t border-slate-800"></div>
+    </div>
+  `;
+  await loadBans();
+}
+
+let banSearchTimeout;
+function delayedBanSearch() { clearTimeout(banSearchTimeout); banSearchTimeout=setTimeout(loadBans,400); }
+
+async function loadBans() {
+  const search   = document.getElementById('banSearch')?.value?.trim()||'';
+  const showAll  = document.getElementById('showAll')?.checked ? 'false' : 'true';
+  let url = `/api/moderation/bans?page=${currentPage}&limit=${PAGE_SIZE}&active_only=${showAll}`;
+  if (search) url += `&player_name=${encodeURIComponent(search)}`;
+  const data = await api(url);
+  if (!data) return;
+  const bans = data.bans||[];
+  if (!bans.length) {
+    document.getElementById('bansTable').innerHTML = '<div class="text-center py-12 text-slate-500 text-sm">No bans found.</div>';
+    document.getElementById('bansPagination').innerHTML='';
+    return;
+  }
+  document.getElementById('bansTable').innerHTML = `
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="text-xs text-slate-500 uppercase border-b border-slate-800">
+            <th class="pb-2 pr-4 text-left font-medium">Player</th>
+            <th class="pb-2 pr-4 text-left font-medium">Reason</th>
+            <th class="pb-2 pr-4 text-left font-medium">Banned By</th>
+            <th class="pb-2 pr-4 text-left font-medium">Duration</th>
+            <th class="pb-2 pr-4 text-left font-medium">Status</th>
+            <th class="pb-2 text-left font-medium">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bans.map(ban=>`
+          <tr class="log-row">
+            <td class="py-2.5 pr-4">
+              <div class="text-slate-200 font-medium">${esc(ban.username||'Unknown')}</div>
+              <div class="text-slate-600 text-xs">${ban.user_id}</div>
+            </td>
+            <td class="py-2.5 pr-4 text-slate-400 max-w-xs truncate" title="${esc(ban.reason)}">${esc(ban.reason.slice(0,60))}</td>
+            <td class="py-2.5 pr-4 text-slate-400 text-xs">${esc(ban.banned_by||'—')}</td>
+            <td class="py-2.5 pr-4 text-slate-400 text-xs">
+              ${ban.is_permanent ? '<span class="text-red-400 font-medium">Permanent</span>'
+                : ban.expires_at ? `<span class="text-orange-400">${fmtDate(ban.expires_at)}</span>` : '—'}
+            </td>
+            <td class="py-2.5 pr-4">
+              <span class="badge ${ban.is_active?'badge-red':'badge-gray'}">${ban.is_active?'Active':'Inactive'}</span>
+            </td>
+            <td class="py-2.5">
+              ${ban.is_active ? `
+                <button onclick="openUnbanModal(${ban.user_id},'${esc(ban.username||ban.user_id)}')"
+                  class="text-xs text-green-400 hover:text-green-300 transition-colors">Unban</button>
+              ` : ''}
+            </td>
+          </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>
+  `;
+  renderBansPagination(data.pagination);
+}
+
+function renderBansPagination(pg) {
+  if (!pg) return;
+  const el = document.getElementById('bansPagination');
+  el.innerHTML = `
+    <span class="text-xs text-slate-500">${pg.total} total bans</span>
+    <div class="flex gap-2">
+      <button onclick="changeBanPage(-1)" class="btn-ghost text-xs px-3 ${pg.page<=1?'opacity-30':''}" ${pg.page<=1?'disabled':''}>← Prev</button>
+      <span class="text-xs text-slate-400 flex items-center px-2">Page ${pg.page}/${pg.totalPages||1}</span>
+      <button onclick="changeBanPage(1)" class="btn-ghost text-xs px-3 ${pg.page>=pg.totalPages?'opacity-30':''}" ${pg.page>=pg.totalPages?'disabled':''}>Next →</button>
+    </div>
+  `;
+}
+function changeBanPage(delta) { currentPage=Math.max(1,currentPage+delta); loadBans(); }
+
+// ══════════════════════════════════════════════════════════════════
+//  BAN MODAL
+// ══════════════════════════════════════════════════════════════════
+function openBanModal() {
+  document.getElementById('banModal').classList.remove('hidden');
+  document.getElementById('banModalAlert').classList.add('hidden');
+  document.getElementById('banUserId').value='';
+  document.getElementById('banUsername').value='';
+  document.getElementById('banReason').value='';
+  document.getElementById('banDuration').value='0';
+}
+function openBanModalFor(uid, name) {
+  openBanModal();
+  document.getElementById('banUserId').value=uid;
+  document.getElementById('banUsername').value=name||'';
+}
+function closeBanModal() { document.getElementById('banModal').classList.add('hidden'); }
+
+async function submitBan() {
+  const userId   = document.getElementById('banUserId').value.trim();
+  const username = document.getElementById('banUsername').value.trim();
+  const reason   = document.getElementById('banReason').value.trim();
+  const duration = parseInt(document.getElementById('banDuration').value)||0;
+  const alertEl  = document.getElementById('banModalAlert');
+
+  if (!userId || !reason) {
+    alertEl.className='mb-4 px-4 py-3 rounded-lg text-sm bg-red-900 bg-opacity-50 border border-red-700 text-red-300';
+    alertEl.textContent='User ID and reason are required.';
+    alertEl.classList.remove('hidden');
+    return;
+  }
+
+  const btn = document.getElementById('banSubmitBtn');
+  btn.disabled=true; btn.textContent='Banning...';
+
+  const data = await api('/api/moderation/ban', {
+    method:'POST',
+    body: JSON.stringify({ user_id:userId, username, reason, duration_hours:duration||null }),
+  });
+
+  btn.disabled=false; btn.textContent='Ban Player';
+
+  if (!data || data.error) {
+    alertEl.className='mb-4 px-4 py-3 rounded-lg text-sm bg-red-900 bg-opacity-50 border border-red-700 text-red-300';
+    alertEl.textContent=data?.error||'Failed to ban.';
+    alertEl.classList.remove('hidden');
+    return;
+  }
+
+  closeBanModal();
+  if (currentSection === 'bans') loadBans();
+}
+
+// ══════════════════════════════════════════════════════════════════
+//  UNBAN MODAL
+// ══════════════════════════════════════════════════════════════════
+function openUnbanModal(uid, name) {
+  unbanTargetId = uid;
+  document.getElementById('unbanName').textContent=name;
+  document.getElementById('unbanAlert').classList.add('hidden');
+  document.getElementById('unbanModal').classList.remove('hidden');
+}
+function closeUnbanModal() { document.getElementById('unbanModal').classList.add('hidden'); unbanTargetId=null; }
+
+async function confirmUnban() {
+  if (!unbanTargetId) return;
+  const btn = document.getElementById('unbanConfirmBtn');
+  btn.disabled=true; btn.textContent='Unbanning...';
+  const data = await api('/api/moderation/unban', { method:'POST', body:JSON.stringify({user_id:unbanTargetId}) });
+  btn.disabled=false; btn.textContent='Confirm Unban';
+  if (!data || data.error) {
+    const alertEl=document.getElementById('unbanAlert');
+    alertEl.className='mb-4 px-4 py-3 rounded-lg text-sm bg-red-900 bg-opacity-50 border border-red-700 text-red-300';
+    alertEl.textContent=data?.error||'Failed to unban.';
+    alertEl.classList.remove('hidden');
+    return;
+  }
+  closeUnbanModal();
+  if (currentSection==='bans') loadBans();
+}
+
+// Close modals on background click
+document.getElementById('banModal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeBanModal(); });
+document.getElementById('unbanModal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeUnbanModal(); });
+
+// ══════════════════════════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════════════════════════
+document.getElementById('pageSubtitle').textContent = `Welcome back, ${USER.username||'admin'} (${USER.role||''})`;
+showSection('overview');
+</script>
+</body>
+</html>

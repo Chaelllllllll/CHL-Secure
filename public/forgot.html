@@ -31,11 +31,11 @@
       <p class="text-slate-400 text-sm mb-6">Enter the code sent to your email and a new password.</p>
       <form id="resetForm" class="space-y-4">
         <input id="code" type="text" placeholder="6-digit code" maxlength="6" class="input-field w-full px-4 py-3 rounded-xl text-sm text-center tracking-widest text-lg">
-        <input id="newPass" type="password" placeholder="New password (8+ chars)" class="input-field w-full px-4 py-3 rounded-xl text-sm">
-        <button type="submit" class="btn-primary w-full py-3 rounded-xl text-white font-semibold text-sm">Reset Password</button>
+        <input id="newPass" type="password" placeholder="New password (8+ chars)" class="input-field w-full px-4 py-3 rounded-xl text-sm" disabled>
+        <button id="resetBtn" type="submit" disabled class="btn-primary w-full py-3 rounded-xl text-white font-semibold text-sm">Reset Password</button>
       </form>
     </div>
-    <div class="mt-5 text-center"><a href="/" class="text-indigo-400 hover:text-indigo-300 text-sm">← Back to login</a></div>
+    <div class="mt-5 text-center"><a href="./login.html" class="text-indigo-400 hover:text-indigo-300 text-sm">← Back to login</a></div>
   </div>
 </div>
 </body>

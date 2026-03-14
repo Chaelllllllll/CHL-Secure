@@ -544,7 +544,7 @@ local function RegisterAutoAdmins()
 	end
 
 	-- Load manual exemptions
-	for _, uid in ipairs((CFG.AdminExemptions or {}) ) do
+	for _, uid in ipairs((CFG.AdminExemptions or {})) do
 		ExemptSet[uid] = true
 	end
 

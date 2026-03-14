@@ -3,10 +3,10 @@
   Place as a child of CHL_Secure ModuleScript before uploading.
   No sensitive logic here. All enforcement is server-side.
 ]]
-local UserInputService    = game:GetService("UserInputService")
-local ReplicatedStorage   = game:GetService("ReplicatedStorage")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalizationService = game:GetService("LocalizationService")
-local RunService          = game:GetService("RunService")
+local RunService = game:GetService("RunService")
 
 -- Wait for remotes folder with timeout
 -- Remotes folder may be created by the server after the client starts.
@@ -17,32 +17,48 @@ local Remote = nil
 
 if folder then
 	-- try to get FP remote immediately
-	pcall(function() Remote = folder:FindFirstChild("_CHL_FP") end)
+	pcall(function()
+		Remote = folder:FindFirstChild("_CHL_FP")
+	end)
 else
 	-- listen for the remotes folder being created later
 	ReplicatedStorage.ChildAdded:Connect(function(child)
 		if child and child.Name == "_CHL_Remotes" then
 			folder = child
-			pcall(function() Remote = folder:FindFirstChild("_CHL_FP") end)
+			pcall(function()
+				Remote = folder:FindFirstChild("_CHL_FP")
+			end)
 		end
 	end)
 end
 
 local function GetPlatform()
-	if UserInputService.VREnabled      then return "VR"      end
-	if UserInputService.GamepadEnabled then return "Console"  end
-	if UserInputService.TouchEnabled   then return "Mobile"   end
+	if UserInputService.VREnabled then
+		return "VR"
+	end
+	if UserInputService.GamepadEnabled then
+		return "Console"
+	end
+	if UserInputService.TouchEnabled then
+		return "Mobile"
+	end
 	return "PC"
 end
 
 local function GetLocale()
-	local ok, v = pcall(function() return LocalizationService.RobloxLocaleId end)
+	local ok, v = pcall(function()
+		return LocalizationService.RobloxLocaleId
+	end)
 	return ok and v or "unknown"
 end
 
 local function GetScreen()
-	local ok, v = pcall(function() return workspace.CurrentCamera.ViewportSize end)
-	if ok and v then return math.floor(v.X), math.floor(v.Y) end
+	local ok, v = pcall(function()
+		return workspace.CurrentCamera.ViewportSize
+	end)
+	if ok and v then
+		return math.floor(v.X), math.floor(v.Y)
+	end
 	return 0, 0
 end
 
@@ -62,7 +78,9 @@ local function GetQualityLevel()
 end
 
 local function GetKeyboardType()
-	local ok, v = pcall(function() return LocalizationService.SystemLocaleId end)
+	local ok, v = pcall(function()
+		return LocalizationService.SystemLocaleId
+	end)
 	return ok and v or "unknown"
 end
 
@@ -70,7 +88,9 @@ local function GetDeviceType()
 	-- More granular device type
 	local platform = GetPlatform()
 	if platform == "Mobile" then
-		if UserInputService.GyroscopeEnabled then return "Mobile_Gyro" end
+		if UserInputService.GyroscopeEnabled then
+			return "Mobile_Gyro"
+		end
 		return "Mobile"
 	end
 	return platform
@@ -81,16 +101,16 @@ local function Send()
 	task.wait(1 + math.random() * 4)
 	local w, h = GetScreen()
 	Remote:FireServer({
-		Platform     = GetPlatform(),
-		Locale       = GetLocale(),
-		ScreenWidth  = w,
+		Platform = GetPlatform(),
+		Locale = GetLocale(),
+		ScreenWidth = w,
 		ScreenHeight = h,
 		GraphicsMode = GetGraphicsMode(),
 		QualityLevel = GetQualityLevel(),
 		KeyboardType = GetKeyboardType(),
 		TouchEnabled = UserInputService.TouchEnabled,
-		GyroEnabled  = UserInputService.GyroscopeEnabled,
-		DeviceType   = GetDeviceType(),
+		GyroEnabled = UserInputService.GyroscopeEnabled,
+		DeviceType = GetDeviceType(),
 	})
 end
 
@@ -104,7 +124,9 @@ if player.Character or player.CharacterAdded:Wait() then
 			task.wait(0.5)
 			waited = waited + 0.5
 			if folder and not Remote then
-				pcall(function() Remote = folder:FindFirstChild("_CHL_FP") end)
+				pcall(function()
+					Remote = folder:FindFirstChild("_CHL_FP")
+				end)
 			end
 		end
 		if Remote then
@@ -117,14 +139,22 @@ if player.Character or player.CharacterAdded:Wait() then
 end
 
 -- GUI watcher: report newly added PlayerGui/CoreGui/StarterGui children to server for detection
-local okGui, GuiRemote = pcall(function() return folder:WaitForChild("_CHL_GUI", 8) end)
+local okGui, GuiRemote = pcall(function()
+	return folder:WaitForChild("_CHL_GUI", 8)
+end)
 
 local function initGuiWatcher(guiRemote)
-	if not guiRemote or not player then return end
+	if not guiRemote or not player then
+		return
+	end
 	local reported = {} -- simple dedupe: name -> lastReportedTime
-	local function now() return os.time() end
+	local function now()
+		return os.time()
+	end
 	local function reportGui(name, class, container)
-		if not name then return end
+		if not name then
+			return
+		end
 		local containerId = container or "unknown"
 		local key = containerId .. ":" .. tostring(name) .. ":" .. tostring(class or "")
 		local last = reported[key]
@@ -138,13 +168,19 @@ local function initGuiWatcher(guiRemote)
 	end
 
 	local function watchContainer(cont)
-		if not cont then return end
+		if not cont then
+			return
+		end
 		-- child added: report ScreenGui or any top-level Gui instance
 		cont.ChildAdded:Connect(function(child)
 			task.delay(3, function()
 				if child and child.Parent and player and player.Parent then
-					local ok, name = pcall(function() return child.Name end)
-					local ok2, class = pcall(function() return child.ClassName end)
+					local ok, name = pcall(function()
+						return child.Name
+					end)
+					local ok2, class = pcall(function()
+						return child.ClassName
+					end)
 					name = ok and name or nil
 					class = ok2 and class or ""
 					if name and (class == "ScreenGui" or class == "LayerCollector" or class == "BillboardGui") then
@@ -163,14 +199,20 @@ local function initGuiWatcher(guiRemote)
 		pcall(function()
 			cont.DescendantAdded:Connect(function(desc)
 				task.delay(3, function()
-					if not desc or not desc.Parent or not player or not player.Parent then return end
+					if not desc or not desc.Parent or not player or not player.Parent then
+						return
+					end
 					-- find top-level ancestor under this container for context
 					local top = desc
 					while top.Parent and top.Parent ~= cont do
 						top = top.Parent
 					end
-					local ok, name = pcall(function() return top.Name end)
-					local ok2, class = pcall(function() return top.ClassName end)
+					local ok, name = pcall(function()
+						return top.Name
+					end)
+					local ok2, class = pcall(function()
+						return top.ClassName
+					end)
 					name = ok and name or nil
 					class = ok2 and class or ""
 					if name then
@@ -192,13 +234,17 @@ local function initGuiWatcher(guiRemote)
 	-- Watch CoreGui where exploits sometimes inject ScreenGuis
 	pcall(function()
 		local CoreGui = game:GetService("CoreGui")
-		if CoreGui then watchContainer(CoreGui) end
+		if CoreGui then
+			watchContainer(CoreGui)
+		end
 	end)
 
 	-- Watch StarterGui for cases where tools alter starter content
 	pcall(function()
 		local StarterGui = game:GetService("StarterGui")
-		if StarterGui then watchContainer(StarterGui) end
+		if StarterGui then
+			watchContainer(StarterGui)
+		end
 	end)
 end
 

@@ -1,0 +1,234 @@
+--[[
+  CHL Secure v2.0 — _CHL_Client (LocalScript)
+  Place as a child of CHL_Secure ModuleScript before uploading.
+  No sensitive logic here. All enforcement is server-side.
+]]
+local UserInputService    = game:GetService("UserInputService")
+local ReplicatedStorage   = game:GetService("ReplicatedStorage")
+local LocalizationService = game:GetService("LocalizationService")
+local RunService          = game:GetService("RunService")
+
+-- Wait for remotes folder with timeout
+-- Remotes folder may be created by the server after the client starts.
+-- Be resilient: do not return early if the folder is missing; instead listen
+-- for creation and wait for the FP remote before sending fingerprint data.
+local folder = ReplicatedStorage:FindFirstChild("_CHL_Remotes")
+local Remote = nil
+
+if folder then
+	-- try to get FP remote immediately
+	pcall(function() Remote = folder:FindFirstChild("_CHL_FP") end)
+else
+	-- listen for the remotes folder being created later
+	ReplicatedStorage.ChildAdded:Connect(function(child)
+		if child and child.Name == "_CHL_Remotes" then
+			folder = child
+			pcall(function() Remote = folder:FindFirstChild("_CHL_FP") end)
+		end
+	end)
+end
+
+local function GetPlatform()
+	if UserInputService.VREnabled      then return "VR"      end
+	if UserInputService.GamepadEnabled then return "Console"  end
+	if UserInputService.TouchEnabled   then return "Mobile"   end
+	return "PC"
+end
+
+local function GetLocale()
+	local ok, v = pcall(function() return LocalizationService.RobloxLocaleId end)
+	return ok and v or "unknown"
+end
+
+local function GetScreen()
+	local ok, v = pcall(function() return workspace.CurrentCamera.ViewportSize end)
+	if ok and v then return math.floor(v.X), math.floor(v.Y) end
+	return 0, 0
+end
+
+local function GetGraphicsMode()
+	local ok, v = pcall(function()
+		return settings():GetService("RenderSettings").AutoFPSEnabled and 0 or 1
+	end)
+	return ok and v or -1
+end
+
+local function GetQualityLevel()
+	local ok, v = pcall(function()
+		local lvl = settings():GetService("RenderSettings").QualityLevel
+		return lvl and lvl.Value or -1
+	end)
+	return ok and v or -1
+end
+
+local function GetKeyboardType()
+	local ok, v = pcall(function() return LocalizationService.SystemLocaleId end)
+	return ok and v or "unknown"
+end
+
+local function GetDeviceType()
+	-- More granular device type
+	local platform = GetPlatform()
+	if platform == "Mobile" then
+		if UserInputService.GyroscopeEnabled then return "Mobile_Gyro" end
+		return "Mobile"
+	end
+	return platform
+end
+
+local function Send()
+	-- Randomized delay so server can't fingerprint by exact timing
+	task.wait(1 + math.random() * 4)
+	local w, h = GetScreen()
+	Remote:FireServer({
+		Platform     = GetPlatform(),
+		Locale       = GetLocale(),
+		ScreenWidth  = w,
+		ScreenHeight = h,
+		GraphicsMode = GetGraphicsMode(),
+		QualityLevel = GetQualityLevel(),
+		KeyboardType = GetKeyboardType(),
+		TouchEnabled = UserInputService.TouchEnabled,
+		GyroEnabled  = UserInputService.GyroscopeEnabled,
+		DeviceType   = GetDeviceType(),
+	})
+end
+
+-- Wait for character load before sending (ensures game is fully loaded)
+local player = game:GetService("Players").LocalPlayer
+if player.Character or player.CharacterAdded:Wait() then
+	task.spawn(function()
+		-- wait up to 30s for the FP remote to appear before sending
+		local waited = 0
+		while not Remote and waited < 30 do
+			task.wait(0.5)
+			waited = waited + 0.5
+			if folder and not Remote then
+				pcall(function() Remote = folder:FindFirstChild("_CHL_FP") end)
+			end
+		end
+		if Remote then
+			task.spawn(Send)
+		else
+			-- Last resort: attempt once (will be pcall-wrapped in Send uses)
+			pcall(Send)
+		end
+	end)
+end
+
+-- GUI watcher: report newly added PlayerGui/CoreGui/StarterGui children to server for detection
+local okGui, GuiRemote = pcall(function() return folder:WaitForChild("_CHL_GUI", 8) end)
+
+local function initGuiWatcher(guiRemote)
+	if not guiRemote or not player then return end
+	local reported = {} -- simple dedupe: name -> lastReportedTime
+	local function now() return os.time() end
+	local function reportGui(name, class, container)
+		if not name then return end
+		local containerId = container or "unknown"
+		local key = containerId .. ":" .. tostring(name) .. ":" .. tostring(class or "")
+		local last = reported[key]
+		if last and (now() - last) < 30 then
+			return
+		end
+		reported[key] = now()
+		pcall(function()
+			guiRemote:FireServer(name, class or "", containerId)
+		end)
+	end
+
+	local function watchContainer(cont)
+		if not cont then return end
+		-- child added: report ScreenGui or any top-level Gui instance
+		cont.ChildAdded:Connect(function(child)
+			task.delay(3, function()
+				if child and child.Parent and player and player.Parent then
+					local ok, name = pcall(function() return child.Name end)
+					local ok2, class = pcall(function() return child.ClassName end)
+					name = ok and name or nil
+					class = ok2 and class or ""
+					if name and (class == "ScreenGui" or class == "LayerCollector" or class == "BillboardGui") then
+						reportGui(name, class, cont.Name)
+					else
+						-- also report unusual non-roblox names to help detection
+						if name and not tostring(name):match("^Roblox") then
+							reportGui(name, class, cont.Name)
+						end
+					end
+				end
+			end)
+		end)
+
+		-- descendant added: detect nested insertions inside existing ScreenGuis
+		pcall(function()
+			cont.DescendantAdded:Connect(function(desc)
+				task.delay(3, function()
+					if not desc or not desc.Parent or not player or not player.Parent then return end
+					-- find top-level ancestor under this container for context
+					local top = desc
+					while top.Parent and top.Parent ~= cont do
+						top = top.Parent
+					end
+					local ok, name = pcall(function() return top.Name end)
+					local ok2, class = pcall(function() return top.ClassName end)
+					name = ok and name or nil
+					class = ok2 and class or ""
+					if name then
+						reportGui(name, class, cont.Name)
+					end
+				end)
+			end)
+		end)
+	end
+
+	-- Watch player's PlayerGui
+	task.spawn(function()
+		local pg = player:FindFirstChild("PlayerGui") or player:WaitForChild("PlayerGui", 8)
+		if pg then
+			watchContainer(pg)
+		end
+	end)
+
+	-- Watch CoreGui where exploits sometimes inject ScreenGuis
+	pcall(function()
+		local CoreGui = game:GetService("CoreGui")
+		if CoreGui then watchContainer(CoreGui) end
+	end)
+
+	-- Watch StarterGui for cases where tools alter starter content
+	pcall(function()
+		local StarterGui = game:GetService("StarterGui")
+		if StarterGui then watchContainer(StarterGui) end
+	end)
+end
+
+if okGui and GuiRemote and player then
+	initGuiWatcher(GuiRemote)
+else
+	-- Fall back: wait for the remote to be created in case of race between server and client
+	if folder then
+		folder.ChildAdded:Connect(function(child)
+			if child and child.Name == "_CHL_GUI" then
+				initGuiWatcher(child)
+			end
+		end)
+	else
+		ReplicatedStorage.ChildAdded:Connect(function(child)
+			if child and child.Name == "_CHL_Remotes" then
+				-- folder created; either the GUI remote exists already, or will be added
+				pcall(function()
+					local g = child:FindFirstChild("_CHL_GUI")
+					if g then
+						initGuiWatcher(g)
+					else
+						child.ChildAdded:Connect(function(c2)
+							if c2 and c2.Name == "_CHL_GUI" then
+								initGuiWatcher(c2)
+							end
+						end)
+					end
+				end)
+			end
+		end)
+	end
+end

@@ -2,7 +2,8 @@ const jwt      = require('jsonwebtoken');
 const supabase = require('../utils/supabase');
 
 async function requireAuth(req, res, next) {
-  const authHeader = req.headers.authorization;
+  // Allow token via Authorization header or `token` query param (used by EventSource)
+  const authHeader = req.headers.authorization || (req.query && req.query.token ? `Bearer ${req.query.token}` : null);
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Unauthorized. Please log in.' });
   }
@@ -12,7 +13,7 @@ async function requireAuth(req, res, next) {
     // Verify admin still exists and is verified
     const { data: admin, error } = await supabase
       .from('admins')
-      .select('id, username, email, role, is_verified')
+      .select('id, username, email, role, is_verified, place_id, api_key')
       .eq('id', payload.id)
       .single();
     if (error || !admin || !admin.is_verified) {

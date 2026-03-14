@@ -69,6 +69,12 @@
           <div class="h-1 rounded-full bg-slate-700" id="s4"></div>
         </div>
       </div>
+      <div>
+        <label class="block text-sm text-slate-400 mb-1.5">Place ID (optional)</label>
+        <input id="placeId" type="text" placeholder="e.g. 123456789"
+          class="input-field w-full px-4 py-3 rounded-xl text-sm placeholder-slate-600">
+        <p class="text-xs text-slate-500 mt-1">Optional: restrict this admin to a specific Roblox Place ID.</p>
+      </div>
 
       <button type="submit" id="regBtn" class="btn-primary w-full py-3 rounded-xl text-white font-semibold text-sm">
         Create account
@@ -145,15 +151,16 @@ function showAlert(id,msg,type='error'){
 document.getElementById('registerForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const btn=document.getElementById('regBtn');
-  const username=document.getElementById('username').value.trim();
+    const username=document.getElementById('username').value.trim();
   const email=document.getElementById('regEmail').value.trim();
   const password=document.getElementById('regPassword').value;
+  const placeId=document.getElementById('placeId').value.trim();
   if(!username||!email||!password){showAlert('regAlert','Please fill in all fields.');return;}
   btn.disabled=true;btn.textContent='Creating account...';
   try{
     const r=await fetch('/api/auth/register',{
       method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({email,username,password})
+      body:JSON.stringify({email,username,password, place_id: placeId || null})
     });
     const d=await r.json();
     if(!r.ok){showAlert('regAlert',d.error||'Registration failed.');btn.disabled=false;btn.textContent='Create account';return;}
@@ -162,6 +169,14 @@ document.getElementById('registerForm').addEventListener('submit',async e=>{
     document.getElementById('registerStep').classList.add('hidden');
     document.getElementById('verifyStep').classList.remove('hidden');
     document.querySelectorAll('.code-digit')[0].focus();
+    // If server returned an API key, show and copy it for the admin
+    if (d && d.api_key) {
+      try { navigator.clipboard.writeText(d.api_key); } catch(e) {}
+      const vAlert = document.getElementById('verifyAlert');
+      vAlert.className = 'mb-4 px-4 py-3 rounded-lg text-sm font-medium bg-green-900 bg-opacity-50 border border-green-600 text-green-300';
+      vAlert.textContent = 'Your admin API key (copied to clipboard): ' + d.api_key;
+      vAlert.classList.remove('hidden');
+    }
   }catch(err){
     showAlert('regAlert','Network error. Is the server running?');
     btn.disabled=false;btn.textContent='Create account';

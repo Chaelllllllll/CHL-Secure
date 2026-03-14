@@ -1,5 +1,6 @@
 const express  = require('express');
 const supabase = require('../utils/supabase');
+const events = require('../utils/events');
 const { requireAuth, requireRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -11,9 +12,13 @@ router.get('/bans', requireAuth, async (req, res) => {
   const limitNum = Math.min(200, Math.max(1, parseInt(limit)));
   const offset   = (pageNum - 1) * limitNum;
 
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+
   let query = supabase
     .from('bans')
     .select('*', { count: 'exact' })
+    .eq('place_id', placeId)
     .order('created_at', { ascending: false })
     .range(offset, offset + limitNum - 1);
 
@@ -31,9 +36,12 @@ router.get('/bans', requireAuth, async (req, res) => {
 
 // ── GET /api/moderation/bans/:userId ─────────────────────────────────
 router.get('/bans/:userId', requireAuth, async (req, res) => {
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
   const { data, error } = await supabase
     .from('bans')
     .select('*')
+    .eq('place_id', placeId)
     .eq('user_id', req.params.userId)
     .order('created_at', { ascending: false })
     .limit(10);
@@ -50,40 +58,56 @@ router.post('/ban', requireAuth, requireRole('owner', 'admin'), async (req, res)
     return res.status(400).json({ error: 'user_id and reason are required.' });
   }
 
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+
   const is_permanent = !duration_hours || duration_hours <= 0;
   const expires_at   = is_permanent
     ? null
     : new Date(Date.now() + duration_hours * 60 * 60 * 1000).toISOString();
 
-  // Upsert — update if exists, insert if not
-  const { data, error } = await supabase
-    .from('bans')
-    .upsert({
-      user_id:     parseInt(user_id),
-      username:    username || `UID:${user_id}`,
-      reason,
-      banned_by:   req.admin.username,
-      is_permanent,
-      expires_at,
-      is_active:   true,
-      updated_at:  new Date().toISOString(),
-    }, { onConflict: 'user_id' })
-    .select()
-    .single();
-
-  if (error) {
-    console.error('[Ban]', error);
+  // Update if exists, otherwise insert — safer than relying on ON CONFLICT indexes
+  const banPayload = {
+    place_id:     placeId,
+    user_id:     parseInt(user_id),
+    username:    username || `UID:${user_id}`,
+    reason,
+    banned_by:   req.admin.username,
+    is_permanent,
+    expires_at,
+    is_active:   true,
+    updated_at:  new Date().toISOString(),
+  };
+  let data = null;
+  try {
+    const { data: existing } = await supabase.from('bans').select('user_id').eq('user_id', banPayload.user_id).eq('place_id', placeId).single();
+    if (existing) {
+      const { data: updated, error: updErr } = await supabase.from('bans').update(banPayload).eq('user_id', banPayload.user_id).eq('place_id', placeId).select().single();
+      if (updErr) { console.error('[Ban update]', updErr); return res.status(500).json({ error: 'Failed to create ban.' }); }
+      data = updated;
+    } else {
+      const { data: inserted, error: insErr } = await supabase.from('bans').insert(banPayload).select().single();
+      if (insErr) { console.error('[Ban insert]', insErr); return res.status(500).json({ error: 'Failed to create ban.' }); }
+      data = inserted;
+    }
+  } catch (e) {
+    console.error('[Ban]', e);
     return res.status(500).json({ error: 'Failed to create ban.' });
   }
 
   // Log the action
-  await supabase.from('logs').insert({
+  const banLog = {
     type:        'ban',
     player_name: username || `UID:${user_id}`,
     player_id:   parseInt(user_id),
     message:     reason,
+    place_id:    placeId,
     details:     { banned_by: req.admin.username, duration_hours, source: 'dashboard' },
-  });
+    created_at:  new Date().toISOString(),
+  };
+  const { error: banLogErr } = await supabase.from('logs').insert(banLog);
+  if (banLogErr) console.error('[Ban log]', banLogErr);
+  try { events.publishLog(banLog); } catch (e) { /* ignore */ }
 
   res.json({ message: 'Ban created.', ban: data });
 });
@@ -92,10 +116,13 @@ router.post('/ban', requireAuth, requireRole('owner', 'admin'), async (req, res)
 router.post('/unban', requireAuth, requireRole('owner', 'admin'), async (req, res) => {
   const { user_id } = req.body;
   if (!user_id) return res.status(400).json({ error: 'user_id required.' });
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
 
   const { data: ban } = await supabase
     .from('bans')
     .select('username')
+    .eq('place_id', placeId)
     .eq('user_id', parseInt(user_id))
     .eq('is_active', true)
     .single();
@@ -105,17 +132,23 @@ router.post('/unban', requireAuth, requireRole('owner', 'admin'), async (req, re
   const { error } = await supabase
     .from('bans')
     .update({ is_active: false, updated_at: new Date().toISOString() })
+    .eq('place_id', placeId)
     .eq('user_id', parseInt(user_id));
 
   if (error) return res.status(500).json({ error: 'Failed to unban.' });
 
   // Log the action
-  await supabase.from('logs').insert({
+  const unbanLog = {
     type:        'unban',
     player_name: ban.username,
     player_id:   parseInt(user_id),
+    place_id:    placeId,
     details:     { unbanned_by: req.admin.username, source: 'dashboard' },
-  });
+    created_at:  new Date().toISOString(),
+  };
+  const { error: unbanLogErr } = await supabase.from('logs').insert(unbanLog);
+  if (unbanLogErr) console.error('[Unban log]', unbanLogErr);
+  try { events.publishLog(unbanLog); } catch (e) { /* ignore */ }
 
   res.json({ message: 'Player unbanned.' });
 });
@@ -126,22 +159,32 @@ router.post('/kick-note', requireAuth, requireRole('owner', 'admin', 'moderator'
   const { user_id, username, reason } = req.body;
   if (!user_id || !reason) return res.status(400).json({ error: 'user_id and reason required.' });
 
-  await supabase.from('logs').insert({
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+  const kickLog = {
     type:        'kick',
     player_name: username || `UID:${user_id}`,
     player_id:   parseInt(user_id),
     message:     reason,
+    place_id:    placeId,
     details:     { kicked_by: req.admin.username, source: 'dashboard' },
-  });
+    created_at:  new Date().toISOString(),
+  };
+  const { error: kickLogErr } = await supabase.from('logs').insert(kickLog);
+  if (kickLogErr) console.error('[Kick log]', kickLogErr);
+  try { events.publishLog(kickLog); } catch (e) { /* ignore */ }
 
   res.json({ message: 'Kick note recorded. Player will be removed on next server sync.' });
 });
 
 // ── GET /api/moderation/admins ───────────────────────────────────────
 router.get('/admins', requireAuth, requireRole('owner'), async (req, res) => {
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
   const { data, error } = await supabase
     .from('admins')
-    .select('id, username, email, role, is_verified, last_login, created_at')
+    .select('id, username, email, role, is_verified, last_login, created_at, place_id')
+    .eq('place_id', placeId)
     .order('created_at');
 
   if (error) return res.status(500).json({ error: 'Failed to fetch admins.' });
@@ -157,7 +200,9 @@ router.patch('/admins/:id/role', requireAuth, requireRole('owner'), async (req, 
   if (req.params.id === req.admin.id) {
     return res.status(400).json({ error: 'Cannot change your own role.' });
   }
-  const { error } = await supabase.from('admins').update({ role }).eq('id', req.params.id);
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+  const { error } = await supabase.from('admins').update({ role }).eq('id', req.params.id).eq('place_id', placeId);
   if (error) return res.status(500).json({ error: 'Failed to update role.' });
   res.json({ message: 'Role updated.' });
 });

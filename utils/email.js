@@ -8,6 +8,9 @@ const transporter = nodemailer.createTransport({
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
   },
+  tls: {
+    rejectUnauthorized: process.env.SMTP_ALLOW_SELF_SIGNED === 'true' ? false : true,
+  },
 });
 
 async function sendVerificationEmail(to, code) {

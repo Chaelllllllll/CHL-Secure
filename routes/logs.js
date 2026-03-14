@@ -1,5 +1,6 @@
 const express  = require('express');
 const supabase = require('../utils/supabase');
+const events = require('../utils/events');
 const { requireAuth } = require('../middleware/auth');
 
 const router = express.Router();
@@ -32,9 +33,13 @@ router.get('/', requireAuth, async (req, res) => {
   const limitNum = Math.min(200, Math.max(1, parseInt(limit)));
   const offset   = (pageNum - 1) * limitNum;
 
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+
   let query = supabase
     .from('logs')
     .select('*', { count: 'exact' })
+    .eq('place_id', placeId)
     .order('created_at', { ascending: false })
     .range(offset, offset + limitNum - 1);
 
@@ -72,9 +77,13 @@ router.get('/', requireAuth, async (req, res) => {
 router.get('/stats', requireAuth, async (req, res) => {
   const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+
   const { data, error } = await supabase
     .from('logs')
     .select('type')
+    .eq('place_id', placeId)
     .gte('created_at', since);
 
   if (error) return res.status(500).json({ error: 'Failed to fetch stats.' });
@@ -91,14 +100,63 @@ router.get('/types', requireAuth, (req, res) => {
   res.json({ types: LOG_TYPES });
 });
 
+
+// ── GET /api/logs/stream ───────────────────────────────────────────
+// Server-Sent Events: push new logs to connected dashboard clients
+router.get('/stream', requireAuth, (req, res) => {
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+  });
+  // initial keep-alive comment
+  res.write(':\n\n');
+
+  const onLog = (log) => {
+    if (!log || log.place_id !== placeId) return;
+    try { res.write(`data: ${JSON.stringify(log)}\n\n`); } catch (e) { /* ignore */ }
+  };
+
+  events.emitter.on('log', onLog);
+  req.on('close', () => { events.emitter.removeListener('log', onLog); });
+});
+
 // ── DELETE /api/logs/:id ─────────────────────────────────────────────
 router.delete('/:id', requireAuth, async (req, res) => {
-  if (req.admin.role !== 'owner') {
-    return res.status(403).json({ error: 'Only owners can delete logs.' });
+  if (req.admin.role !== 'owner' && req.admin.role !== 'admin') {
+    return res.status(403).json({ error: 'Only owners or admins can delete logs.' });
   }
+  // ensure log exists and belongs to this admin's place
+  const { data: row, error: fetchErr } = await supabase.from('logs').select('place_id').eq('id', req.params.id).single();
+  if (fetchErr || !row) return res.status(404).json({ error: 'Log not found.' });
+  if (row.place_id !== req.admin.place_id) return res.status(403).json({ error: 'Cannot delete logs from another place.' });
+
   const { error } = await supabase.from('logs').delete().eq('id', req.params.id);
   if (error) return res.status(500).json({ error: 'Failed to delete log.' });
   res.json({ message: 'Log deleted.' });
+});
+
+// ── POST /api/logs/batch-delete ────────────────────────────────────
+router.post('/batch-delete', requireAuth, async (req, res) => {
+  if (req.admin.role !== 'owner' && req.admin.role !== 'admin') {
+    return res.status(403).json({ error: 'Only owners or admins can delete logs.' });
+  }
+  const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids : (req.body && req.body.ids) || [];
+  if (!ids || !Array.isArray(ids) || ids.length === 0) {
+    return res.status(400).json({ error: 'No ids provided.' });
+  }
+  const placeId = req.admin && req.admin.place_id;
+  if (!placeId) return res.status(400).json({ error: 'Admin missing place_id.' });
+
+  const { data, error } = await supabase.from('logs').delete().in('id', ids).eq('place_id', placeId);
+  if (error) {
+    console.error('[Logs BATCH DELETE]', error);
+    return res.status(500).json({ error: 'Failed to delete logs.' });
+  }
+  res.json({ message: 'Deleted', deleted: (data && data.length) || 0 });
 });
 
 module.exports = router;

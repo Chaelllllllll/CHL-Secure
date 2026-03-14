@@ -11,6 +11,7 @@ create table if not exists admins (
   id                     uuid primary key default gen_random_uuid(),
   email                  text unique not null,
   username               text unique not null,
+  place_id               text,
   password_hash          text not null,
   role                   text not null default 'admin',
   -- role options: 'owner', 'admin', 'moderator'
@@ -51,7 +52,8 @@ create index if not exists logs_game_idx        on logs(game_name);
 -- ── BANS ────────────────────────────────────────────────────────────
 create table if not exists bans (
   id           uuid primary key default gen_random_uuid(),
-  user_id      bigint unique not null,
+  place_id     text,
+  user_id      bigint not null,
   username     text,
   reason       text not null,
   banned_by    text not null default 'system',   -- admin username or 'system'
@@ -64,6 +66,10 @@ create table if not exists bans (
 
 create index if not exists bans_user_id_idx   on bans(user_id);
 create index if not exists bans_is_active_idx on bans(is_active);
+create index if not exists bans_place_id_idx   on bans(place_id);
+
+-- Per-place unique ban: ensure a user can be banned per `place_id` (tenant)
+create unique index if not exists bans_user_place_unique_idx on bans(user_id, place_id);
 
 -- ── AUTO-UPDATE updated_at ──────────────────────────────────────────
 create or replace function update_updated_at()

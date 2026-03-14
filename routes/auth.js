@@ -14,7 +14,7 @@ function generateCode() {
 
 // ── POST /api/auth/register ──────────────────────────────────────────
 router.post('/register', async (req, res) => {
-  const { email, username, password } = req.body;
+  const { email, username, password, place_id } = req.body;
   if (!email || !username || !password) {
     return res.status(400).json({ error: 'Email, username, and password are required.' });
   }
@@ -35,6 +35,8 @@ router.post('/register', async (req, res) => {
   const code   = generateCode();
   const expiry = new Date(Date.now() + 15 * 60 * 1000).toISOString();
 
+  const apiKey = uuidv4();
+
   const { data, error } = await supabase.from('admins').insert({
     email,
     username,
@@ -43,6 +45,8 @@ router.post('/register', async (req, res) => {
     is_verified:          false,
     verification_code:    code,
     verification_expires: expiry,
+    place_id:             place_id || null,
+    api_key:              apiKey,
   }).select('id').single();
 
   if (error) {
@@ -60,7 +64,16 @@ router.post('/register', async (req, res) => {
     return res.status(500).json({ error: 'Account created but failed to send verification email. Check SMTP settings.' });
   }
 
-  res.json({ message: 'Registered. Check your email for the 6-digit verification code.', role });
+  res.json({ message: 'Registered. Check your email for the 6-digit verification code.', role, api_key: apiKey });
+});
+
+
+// ── POST /api/auth/regenerate-key — regenerate admin API key
+router.post('/regenerate-key', requireAuth, async (req, res) => {
+  const newKey = uuidv4();
+  const { error } = await supabase.from('admins').update({ api_key: newKey }).eq('id', req.admin.id);
+  if (error) { console.error('[Regenerate API Key]', error); return res.status(500).json({ error: 'Failed to regenerate API key.' }); }
+  res.json({ api_key: newKey });
 });
 
 // ── POST /api/auth/verify ────────────────────────────────────────────
@@ -100,7 +113,7 @@ router.post('/login', async (req, res) => {
 
   const { data: admin, error } = await supabase
     .from('admins')
-    .select('id, email, username, password_hash, role, is_verified')
+    .select('id, email, username, password_hash, role, is_verified, place_id, api_key')
     .eq('email', email)
     .single();
 
@@ -113,14 +126,14 @@ router.post('/login', async (req, res) => {
   await supabase.from('admins').update({ last_login: new Date().toISOString() }).eq('id', admin.id);
 
   const token = jwt.sign(
-    { id: admin.id, username: admin.username, role: admin.role },
+    { id: admin.id, username: admin.username, role: admin.role, place_id: admin.place_id },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || '7d' }
   );
 
   res.json({
     token,
-    user: { id: admin.id, username: admin.username, email: admin.email, role: admin.role },
+    user: { id: admin.id, username: admin.username, email: admin.email, role: admin.role, place_id: admin.place_id, api_key: admin.api_key },
   });
 });
 

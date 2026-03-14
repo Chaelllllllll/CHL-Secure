@@ -1,0 +1,404 @@
+--[[
+╔══════════════════════════════════════════════════════════════════════╗
+║                        CHL SECURE  v2.0                              ║
+║                       SecurityConfig.lua                             ║
+║                                                                      ║
+║  ✅  THIS IS THE ONLY FILE YOU NEED TO EDIT.                         ║
+║      Everything else is handled automatically.                       ║
+║                                                                      ║
+║  📁  STUDIO HIERARCHY (how to set up):                               ║
+║    ServerScriptService                                               ║
+║    └── SecurityServer    (Script)         ← SecurityServer.lua       ║
+║        └── SecurityConfig (ModuleScript)  ← this file               ║
+║                                                                      ║
+║  🌐  WEB DASHBOARD:                                                   ║
+║      Set up your Node.js + Supabase dashboard, then paste           ║
+║      your API URL and secret key below in the WebAPI section.        ║
+╚══════════════════════════════════════════════════════════════════════╝
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  QUICK SETUP GUIDE (read before filling anything in)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  STEP 1 — Find your UserID
+    Go to:  https://www.roblox.com/users/YOUR_ID/profile
+    The number in the URL is your UserID. Put it in Config.Commands.Admins.
+    ⚡ The game owner and group owner are AUTOMATICALLY given admin — you
+       don't need to add them manually, but you still can.
+
+  STEP 2 — Set up Discord webhooks (optional but recommended)
+    In your Discord server: Edit Channel → Integrations → Webhooks → New
+    Copy each webhook URL into Config.Webhooks below.
+    You need one webhook per channel, or you can reuse the same one.
+
+  STEP 3 — Set up the Web Dashboard (optional)
+    Deploy the included Node.js app (see /web/README.md).
+    Paste your deployed URL and API secret into Config.WebAPI below.
+
+  STEP 4 — Tune the thresholds
+    The defaults work for most games. Only change them if you're getting
+    false kicks or missing cheaters. See each section for guidance.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+]]
+
+local Config = {}
+
+-- ════════════════════════════════════════════════════════════════════
+--  GAME INFO
+--  Change "CHL Game" to your actual game name.
+--  This name appears in Discord embeds and dashboard logs.
+-- ════════════════════════════════════════════════════════════════════
+
+Config.GameName = "CHL Game"
+
+-- ════════════════════════════════════════════════════════════════════
+--  WEB DASHBOARD INTEGRATION
+--
+--  If you deploy the included web app, fill these in so Roblox can:
+--    • Sync bans created on the dashboard into the game instantly
+--    • Send all logs to the dashboard (as well as Discord)
+--
+--  HOW TO GET YOUR API KEY:
+--    1. Deploy the web app (see /web/README.md)
+--    2. Register an owner account on the dashboard
+--    3. Go to Settings → API Key → Copy
+--
+--  If you don't want the web dashboard, leave ApiUrl as "".
+-- ════════════════════════════════════════════════════════════════════
+
+-- Web API settings: developer-only sensitive values (ApiUrl, ApiSecret)
+-- should be configured inside the server-side `SecurityModule` (do NOT give
+-- that developer file to game owners). If you are a dashboard admin and want
+-- this game to auto-attach to your account, paste your admin API key below.
+Config.WebAPI = {
+	Enable    = true, -- set to true only in the developer copy of SecurityModule
+	AdminKey  = "f7c70293-3273-4d61-b40e-faad6c6326bb",  -- optional: paste admin API key to bind this place to a dashboard admin
+	SyncEvery = 1,     -- how often (seconds) to pull ban updates
+	-- When true, send all runtime logs (exploits, chat, bans, player logs, alt detection, gui injections, etc.) to the dashboard.
+	-- Use this during testing or when you want full dashboard logging enabled.
+	AllowAllLogs  = true,
+	AttachOnStart = false,
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  DATA STORES
+--  These are the names of Roblox DataStores that store ban records
+--  and device fingerprints.
+--
+--  ⚠  WARNING: If you change these names after the game is live,
+--     all existing bans will be lost. Only change before launch.
+-- ════════════════════════════════════════════════════════════════════
+
+Config.DataStores = {
+	BanList      = "CHL_Secure_BanList_v3",
+	Fingerprints = "CHL_Secure_Fingerprints_v3",
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  CHAT COMMANDS
+--
+--  HOW TO USE (type in Roblox chat):
+--    >>ban BadPlayer123 cheating           ← ban by username
+--    >>ban 123456789 exploiting            ← ban by UserID
+--    >>kick SpammerGuy stop spamming       ← kick a player
+--    >>unban 123456789                     ← unban (UserID only)
+--    >>warn PlayerName your warning msg    ← warn a player
+--    >>lookup PlayerName                   ← check player info
+--    >>flags PlayerName                    ← check anticheat flags
+--
+--  HOW TO ADD ADMINS:
+--    1. Go to https://www.roblox.com/users/YOUR_ID/profile
+--    2. Copy the number from the URL
+--    3. Add it to the Admins list below
+--
+--  NOTE: The game owner and group owner are ALWAYS admin automatically.
+--  You only need this list for extra admins like moderators.
+-- ════════════════════════════════════════════════════════════════════
+
+Config.Commands = {
+	Enable  = true,
+	Prefix  = ">>",          
+
+	-- UserIDs of moderators/admins (also auto-exempt from detection)
+	Admins  = {
+		-- 7834515079,    
+		-- 111222333,     
+	},
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  ADMIN GROUPS & EXEMPTIONS (NEW)
+-- ════════════════════════════════════════════════════════════════════
+-- AdminGroups: {groupId = minRole} — players in listed groups with role >= minRole are admin+exempt
+-- AdminExemptions: UserIDs always exempt from GUI/anticheat (even non-admins)
+Config.AdminGroups = {
+	-- [123456] = 100,  -- Group 123456, require role 100+
+}
+
+Config.AdminExemptions = {
+	-- 987654321,  -- UserID always exempt
+},
+
+-- ════════════════════════════════════════════════════════════════════
+--  DISCORD WEBHOOKS
+--
+--  HOW TO CREATE A WEBHOOK:
+--    1. Open your Discord server
+--    2. Right-click a channel → Edit Channel
+--    3. Click "Integrations" → "Webhooks" → "New Webhook"
+--    4. Click "Copy Webhook URL" and paste it below
+--
+--  TIP: You can use the same webhook URL for multiple entries if you
+--  want all alerts in one channel. Or use separate channels per type.
+--
+--  Leave a webhook as "" to disable that specific type of alert.
+-- ════════════════════════════════════════════════════════════════════
+
+Config.Webhooks = {
+	AccountScreening = "https://discord.com/api/webhooks/1481871188195016725/XUkvEgQnKHuYMZZqfCGtHMSz6FcufiWGC0eA8ooKAsiS5rrj32NTnhqjm5ziwd87-Fuu",
+	AltDetection     = "https://discord.com/api/webhooks/1481871278183809125/asqPJ4jK7YtI3pvzuJJarNfqAamtcGaVyGTjrp6FocDFZwqkbF5zl7nDuymZHXtGl_vj",
+	GuiDetection     = "https://discord.com/api/webhooks/1481871362565083146/_imQhaXQuA3ZKmAMZE005K6MQmZEtHMGiu8ZG852Nl0ldxccPOQl-8EOU3KqcYuaN3_x",
+	ExploitDetection = "https://discord.com/api/webhooks/1481871457700286525/TAv_1Fff9ayI1mwt_ZdZDhd1MX9mlS7OX-Obhv8lQ-eYzSYF80xAkr2853laBbJySSXZ",
+	ServerLogs       = "https://discord.com/api/webhooks/1481871553942523925/uQaPQgTRI1o9l3wcL8E7zhFOxcbuqoBqtjjdYFU6gSfkkAbri5O-Cb1OHF-Ebl9rLnrg",
+	PlayerLogs       = "https://discord.com/api/webhooks/1481868614897238167/Y587un-h7fiFdpt6H4FC1Mfqiirp9thSCteHEjIy9O6GBl_dRsC9PFOX6kSr2UkstvMz",
+	ChatLogs         = "https://discord.com/api/webhooks/1481871642941591594/AlDYWVjqX77L9ytO0nAjTwooN0le6_zjfyEgqFFsNHJRzrvhLi8-MVUAC37s2LGvArhc",
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  ACCOUNT SCREENING
+--
+--  This checks new accounts when they join and assigns a risk score.
+--  If their score is too high, they get kicked.
+--
+--  HOW SCORING WORKS:
+--    • Each signal adds points to the risk score
+--    • If score ≥ KickThreshold → player is kicked
+--    • If score ≥ WarnThreshold → player is flagged but allowed in
+--    • Lower = more lenient, Higher = more strict
+--
+--  DEFAULT THRESHOLDS:
+--    KickThreshold = 60  (very new account + no friends)
+--    WarnThreshold = 35  (suspicious but not conclusive)
+--
+--  EXAMPLE SCORE BREAKDOWN:
+--    Brand new account (0 days):    +50
+--    Zero friends:                  +15
+--    No premium:                    + 0
+--    Total = 65 → KICKED  (above 60 threshold)
+--
+--  TO ALLOW ALL ACCOUNTS: Set Enable = false
+--  TO BE VERY STRICT:     Lower KickThreshold to 40
+--  TO BE LENIENT:         Raise KickThreshold to 75
+-- ════════════════════════════════════════════════════════════════════
+
+Config.AccountScreening = {
+	Enable         = true,
+	KickThreshold  = 60,
+	WarnThreshold  = 35,
+
+	-- Points added based on account age
+	AgeScore = {
+		Under1Day   = 50,   -- brand new account
+		Under3Days  = 35,
+		Under7Days  = 20,
+		Under30Days = 10,
+		Under90Days =  5,
+	},
+
+	-- Points added based on friend count
+	FriendScore = {
+		ZeroFriends = 15,   -- no friends at all
+		Under5      =  5,   -- fewer than 5 friends
+	},
+
+	-- Subtract points if they have Premium (less likely to be a throwaway)
+	PremiumDeduction = 10,
+
+	-- If a player owns any badge in this list, subtract 40 points
+	-- (good for "veteran player" badges in your game)
+	TrustedBadgeIds = {
+		-- 1234567890,  -- example badge ID
+	},
+
+	-- Set to a number (e.g. 7) to hard-block accounts younger than X days
+	-- Set to 0 to disable this hard limit
+	HardMinAgeDays = 7,
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  ALT DETECTION
+--
+--  Detects when a banned player rejoins on a new account by comparing
+--  device fingerprints (screen size, platform, settings, etc.)
+--
+--  CONFIDENCE SCORE: 0–100%
+--    FlagThreshold  = minimum % to send a Discord alert
+--    KickThreshold  = minimum % to auto-ban as alt
+--
+--  TO REDUCE FALSE POSITIVES: Raise KickThreshold to 92+
+--  TO CATCH MORE ALTS:        Lower KickThreshold to 80
+-- ════════════════════════════════════════════════════════════════════
+
+Config.AltDetection = {
+	Enable         = true,
+	FlagThreshold  = 72,    -- alert at 72% match
+	KickThreshold  = 90,    -- ban at 90% match (raised from 88 for safety)
+	RetentionDays  = 90,    -- keep fingerprints for 90 days
+
+	-- Weights for each fingerprint signal (higher = more important)
+	SignalWeights = {
+		Platform     = 20,   -- PC / Mobile / Console / VR
+		Locale       = 18,   -- language/region setting
+		ScreenWidth  = 10,
+		ScreenHeight = 10,
+		GraphicsMode = 10,
+		QualityLevel = 12,
+		KeyboardType = 10,
+		TouchEnabled =  5,
+		GyroEnabled  =  5,
+	},
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  GUI INJECTION DETECTION
+--
+--  Detects executor menus and cheat GUIs injected into PlayerGui.
+--
+--  Action options:
+--    "ban"  — permanently ban the player (most aggressive)
+--    "kick" — kick without banning (gives benefit of the doubt)
+--    "log"  — log only, no punishment (use to test first)
+--
+--  IMPORTANT: Add ALL your game's GUI names to WhitelistedNames below.
+--  If your game has a GUI called "MainMenu", add "MainMenu" to the list.
+--  Forgetting to whitelist your own GUIs will cause false kicks!
+--
+--  HOW TO FIND YOUR GUI NAMES:
+--    In Studio, open the Explorer and expand PlayerGui at runtime.
+--    Note every ScreenGui name your game uses.
+-- ════════════════════════════════════════════════════════════════════
+
+Config.GuiDetection = {
+	Enable             = true,
+	Action             = "kick",   -- "ban", "kick", or "log"
+	ScanDelay          = 8,        -- wait 8s after join before first scan
+	RescanInterval     = 12,       -- rescan every 12 seconds
+	ConfirmBeforeAct   = true,     -- must detect same GUI twice before acting
+	-- Increase confirm window so client/server reports (which are delayed
+	-- slightly) can register a second sighting and trigger the detector.
+	ConfirmWindowSecs  = 30,      -- seconds between confirm scans (was 2)
+
+	WhitelistedNames = {
+		-- ── Roblox built-in GUIs (do not remove these) ───────────
+		"RobloxGui", "RobloxLoadingGui", "TopBarApp", "PlayerList",
+		"PerformanceStatsGui", "BubbleChat", "Chat", "EmotesMenuGui",
+		"InspectMenuGui", "AvatarContextMenuGui", "CoreGui", "HealthGui",
+		"BackpackGui", "ControlFrame", "TouchGui", "TouchControlFrame",
+		"VoiceChatGui", "VoiceChatCoreGui", "VRBottomBar", "VRNavigation",
+		"Hints", "NotificationGui", "CapturesGui", "ChatBar",
+		"RobloxBubbleChatScreenGui", "RobloxTranslator", "FriendJoinedGui",
+		"ScreenshotHud", "AvatarEditorInspectMenu", "AccountAgeNotice",
+		"LuaApp", "PlayerListGui", "PlayingNow", "Freecam",
+		"GamepadMenu", "LeaderboardGui", "Rodux", "HDAdminInterface", "SetupQuickJoiners"
+
+		-- ── ADD YOUR GAME'S GUI NAMES HERE ───────────────────────
+		-- "MainMenuGui",     -- example: replace with your actual GUI names
+		-- "HUDGui",
+		-- "ShopGui",
+	},
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  ANTICHEAT
+--
+--  Detects speed hacks, fly hacks, teleport, and stat manipulation.
+--
+--  FALSE POSITIVE TUNING:
+--    ConfirmHits     — how many consecutive detections before flagging
+--                      (default 2 = lag-tolerant, set to 1 for strict)
+--    MaxWalkSpeed    — set this to whatever your game's max speed is
+--                      For normal games: 32. For speed-boost games: higher
+--    MaxJumpPower    — default Roblox jump is 50. Set to your game's max.
+--    MaxAirTimeSecs  — increase for games with long jumps/gliding
+--    MaxTravelPerTick— increase if your game uses teleportation/dash moves
+--
+--  THRESHOLDS TO ADJUST FOR YOUR GAME:
+--    If players get falsely flagged for speed → raise MaxWalkSpeed
+--    If players get falsely flagged for flying → raise MaxAirTimeSecs
+--    If your game teleports players → raise TeleportThreshold or
+--    call Security.SetSafeTeleport(player, true) before teleporting
+-- ════════════════════════════════════════════════════════════════════
+
+Config.Anticheat = {
+	Enable            = true,
+	TickRate          = 1.0,        -- check interval in seconds
+	ConfirmHits       = 2,          -- consecutive detections needed (reduces false positives)
+	MaxWalkSpeed      = 32,         -- set to YOUR game's maximum intended WalkSpeed
+	MaxJumpPower      = 60,         -- set to YOUR game's maximum JumpPower
+	MaxHealth         = 100,        -- set to YOUR game's max health
+	MaxTravelPerTick  = 80,         -- studs per tick (raise if you have dashes/speed boosts)
+	TeleportThreshold = 400,        -- studs in one tick = definite teleport hack
+	MaxAirTimeSecs    = 12,         -- seconds floating before "fly" flag
+	SafeFallVelocity  = -100,       -- falling faster than this = not flying
+	MaxRemotePerSec   = 30,         -- remote calls per second per player
+	FlagsBeforeKick   = 4,          -- flags before kick (raised for less false kicks)
+	FlagsBeforeBan    = 9,          -- flags before ban (raised for less false bans)
+	FlagDecaySecs     = 120,        -- flags decay every N seconds
+	SpeedTolerancePct = 15,         -- % over MaxWalkSpeed allowed (handles lag spikes)
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  CHAT MONITOR
+--
+--  Detects spam, links, banned phrases, and message flooding.
+--
+--  BannedPhrases: any message containing these will be acted on.
+--  You can add Discord invite links, scam phrases, slurs, etc.
+--
+--  PhrasePunishment options:
+--    "kick"    — kick the player
+--    "log"     — log only (no kick) — use this to test first
+--    "warn"    — send them a warning message
+-- ════════════════════════════════════════════════════════════════════
+
+Config.ChatMonitor = {
+	Enable           = true,
+	RepeatLimit      = 4,       -- max same message in a row before kick
+	FloodLimit       = 8,       -- max messages within FloodInterval
+	FloodInterval    = 5,       -- seconds window for flood detection
+	PhrasePunishment = "kick",  -- "kick", "log", or "warn"
+	BannedPhrases = {
+		"free robux",
+		"discord.gg",
+		"www.",
+		"http://",
+		"https://",
+		".gg/",
+		".com/",
+		-- add more phrases here as needed
+	},
+}
+
+-- ════════════════════════════════════════════════════════════════════
+--  MODERATION
+--
+--  PermanentBanList: UserIDs added here are always kicked on join,
+--  even if they somehow bypass the DataStore ban check.
+--
+--  To add a player:
+--    1. Get their UserID from https://www.roblox.com/users/ID/profile
+--    2. Add the number to the list below
+-- ════════════════════════════════════════════════════════════════════
+
+Config.Moderation = {
+	PermanentBanList = {
+		-- 123456789,  -- add UserIDs here for hard-coded permanent bans
+	},
+	BanMessage  = "You have been banned from this game.\nReason: ",
+	KickMessage = "You were removed from this server.",
+	WarnMessage = "⚠ Warning from server administration: ",
+}
+
+return Config

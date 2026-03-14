@@ -1,0 +1,1868 @@
+--[[
+╔══════════════════════════════════════════════════════════════════════╗
+║                      CHL SECURE  v2.0                                ║
+║              SecurityModule_UPLOAD.lua  (DEVELOPER FILE)             ║
+║                                                                      ║
+║  ⚠  DO NOT GIVE THIS FILE TO GAME OWNERS.                           ║
+║     Give them SecurityConfig.lua only.                               ║
+║                                                                      ║
+║  UPLOAD STEPS:                                                       ║
+║    1. Create ModuleScript named "CHL_Secure" in Studio               ║
+║    2. Paste this file as its source                                  ║
+║    3. Create LocalScript "_CHL_Client" INSIDE CHL_Secure             ║
+║    4. Paste SecurityClient.lua into that LocalScript                 ║
+║    5. Right-click CHL_Secure → "Save to Roblox..." → Publish         ║
+╚══════════════════════════════════════════════════════════════════════╝
+]]
+
+-- ══════════════════════════════════════════════════════════════════════
+--  SERVICES
+-- ══════════════════════════════════════════════════════════════════════
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local BadgeService = game:GetService("BadgeService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+local HttpService = game:GetService("HttpService")
+local GroupService = game:GetService("GroupService")
+local TextService = game:GetService("TextService")
+local TeleportService = game:GetService("TeleportService")
+
+-- Developer-only secrets (do NOT include this in SecurityConfig.lua given to game owners).
+-- Paste your ApiUrl, ApiSecret, and AdminKey below when uploading the developer-only
+-- `SecurityModule` that you DO NOT share with game owners. If these are empty,
+-- the module will fall back to values present in SecurityConfig (if any).
+local DEV_SECRETS = {
+	WebAPI = {
+		Enable = true,
+		ApiUrl = "http://localhost:3000",
+		ApiSecret = "8052a998e12d53a7679ec87478c7684bf5d2e4f412b1869dfbb534a7d14da99a",
+		SyncEvery = 1,
+	},
+}
+
+-- ══════════════════════════════════════════════════════════════════════
+--  CLIENT AUTO-INJECT
+-- ══════════════════════════════════════════════════════════════════════
+local function InjectClient()
+	local clientScript = script:FindFirstChild("_CHL_Client")
+	assert(
+		clientScript,
+		"\n\n[CHL Secure] Missing '_CHL_Client' LocalScript inside the module.\n"
+			.. "Create a LocalScript named '_CHL_Client' as a child of CHL_Secure.\n"
+	)
+	local sps = StarterPlayer:FindFirstChild("StarterPlayerScripts")
+	if not sps then
+		sps = Instance.new("StarterPlayerScripts")
+		sps.Parent = StarterPlayer
+	end
+	local old = sps:FindFirstChild("_CHL_Client")
+	if old then
+		old:Destroy()
+	end
+	local template = clientScript:Clone()
+	template.Disabled = false
+	template.Parent = sps
+
+	local function InjectIntoPlayer(player)
+		local scripts = player:FindFirstChild("PlayerScripts")
+		if scripts and not scripts:FindFirstChild("_CHL_Client") then
+			local clone = clientScript:Clone()
+			clone.Disabled = false
+			clone.Parent = scripts
+		end
+	end
+	for _, p in ipairs(Players:GetPlayers()) do
+		InjectIntoPlayer(p)
+	end
+	Players.PlayerAdded:Connect(function(p)
+		local scripts = p:WaitForChild("PlayerScripts", 10)
+		if scripts then
+			InjectIntoPlayer(p)
+		end
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  STATE
+-- ══════════════════════════════════════════════════════════════════════
+local Runtime = {} -- per-player runtime data
+local RemoteRateLog = {} -- remote call rate tracking
+local SafeTeleportPlayers = {} -- players exempt from teleport check temporarily
+local ServerStart = os.time()
+local FPRemote
+local CFG
+local WhitelistSet = {}
+local AdminSet = {}
+local ExemptSet = {}
+
+-- In-memory log buffer: queue logs locally and flush to the dashboard when reachable
+local LogBuffer = {}
+local LOG_BUFFER_MAX = 1000
+local LOG_FLUSH_INTERVAL = 10 -- seconds
+
+-- ══════════════════════════════════════════════════════════════════════
+--  UTILITIES
+-- ══════════════════════════════════════════════════════════════════════
+local function Log(m)
+	print("[CHL Secure] " .. tostring(m))
+end
+local function Wrn(m)
+	warn("[CHL Secure] ⚠  " .. tostring(m))
+end
+
+local function FormatTime(s)
+	if s >= 86400 then
+		return math.floor(s / 86400) .. "d " .. math.floor((s % 86400) / 3600) .. "h"
+	elseif s >= 3600 then
+		return math.floor(s / 3600) .. "h " .. math.floor((s % 3600) / 60) .. "m"
+	else
+		return math.floor(s / 60) .. "m " .. math.floor(s % 60) .. "s"
+	end
+end
+
+local function SafeName(uid)
+	local ok, n = pcall(function()
+		return Players:GetNameFromUserIdAsync(uid)
+	end)
+	return ok and n or ("UID:" .. tostring(uid))
+end
+
+local function SafeIdFromName(name)
+	local ok, id = pcall(function()
+		return Players:GetUserIdFromNameAsync(name)
+	end)
+	return ok and id or nil
+end
+
+local function ColorToInt(c)
+	return math.floor(c.R * 255) * 65536 + math.floor(c.G * 255) * 256 + math.floor(c.B * 255)
+end
+
+local function Color(key)
+	return (CFG and CFG.Colors and CFG.Colors[key]) or Color3.fromRGB(80, 80, 80)
+end
+
+local function Now()
+	return os.clock()
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  AVATAR THUMBNAILS
+-- ══════════════════════════════════════════════════════════════════════
+local function GetAvatar(uid)
+	local url = "https://thumbnails.roproxy.com/v1/users/avatar-headshot?userIds="
+		.. tostring(uid)
+		.. "&size=100x100&format=Png&isCircular=false"
+	local ok, res = pcall(function()
+		return HttpService:GetAsync(url)
+	end)
+	if not ok then
+		return ""
+	end
+	local ok2, data = pcall(function()
+		return HttpService:JSONDecode(res)
+	end)
+	if ok2 and data and data.data and data.data[1] then
+		return data.data[1].imageUrl or ""
+	end
+	return ""
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  WEBHOOK ENGINE  (Discord + fallback proxies)
+-- ══════════════════════════════════════════════════════════════════════
+local function FireWebhook(url, payload)
+	local proxies = {
+		url,
+		url:gsub("discord.com", "hooks.hyra.io"),
+		url:gsub("discord.com", "webhook.lewisakura.moe"),
+	}
+	for _, proxy in ipairs(proxies) do
+		local ok, res = pcall(function()
+			return HttpService:RequestAsync({
+				Url = proxy,
+				Method = "POST",
+				Body = payload,
+				Headers = { ["Content-Type"] = "application/json" },
+			})
+		end)
+		if ok and res and (res.StatusCode == 204 or res.Success) then
+			return
+		end
+	end
+end
+
+local function SendEmbed(webhookKey, data)
+	if not CFG or not CFG.Webhooks then
+		return
+	end
+	local url = CFG.Webhooks[webhookKey]
+	if not url or url == "" or url:find("YOUR_") then
+		return
+	end
+	task.spawn(function()
+		local embed = {
+			title = data.title or "CHL Secure",
+			color = ColorToInt(data.color or Color3.fromRGB(60, 60, 60)),
+			fields = data.fields or nil,
+			footer = {
+				text = "CHL Secure v2  |  " .. (CFG.GameName or "Game") .. "  |  " .. os.date("!%Y-%m-%d %H:%M UTC"),
+			},
+		}
+		if data.thumbnail and data.thumbnail ~= "" then
+			embed.thumbnail = { url = data.thumbnail }
+		end
+		if data.description then
+			embed.description = data.description
+		end
+		local ok, body = pcall(function()
+			return HttpService:JSONEncode({ embeds = { embed } })
+		end)
+		if ok then
+			FireWebhook(url, body)
+		end
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  WEB DASHBOARD INTEGRATION
+-- ══════════════════════════════════════════════════════════════════════
+local function WebRequest(method, path, body)
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable or not cfg.ApiUrl or cfg.ApiUrl == "" then
+		return nil
+	end
+	local ok, res = pcall(function()
+		return HttpService:RequestAsync({
+			Url = cfg.ApiUrl .. path,
+			Method = method,
+			Body = body and HttpService:JSONEncode(body) or nil,
+			Headers = {
+				["Content-Type"] = "application/json",
+				["x-api-secret"] = cfg.ApiSecret or "",
+			},
+		})
+	end)
+	if not ok or not res then
+		return nil
+	end
+	if not res.Success then
+		return nil
+	end
+	local ok2, data = pcall(function()
+		return HttpService:JSONDecode(res.Body)
+	end)
+	return ok2 and data or nil
+end
+
+local function enqueueLog(entry)
+	table.insert(LogBuffer, entry)
+	if #LogBuffer > LOG_BUFFER_MAX then
+		table.remove(LogBuffer, 1)
+	end
+end
+
+local function trySendLog(entry)
+	local ok, res = pcall(function()
+		return WebRequest("POST", "/api/roblox/log", entry)
+	end)
+	if not ok or not res or not res.ok then
+		return false
+	end
+	return true
+end
+
+local function flushLogBuffer()
+	if not (CFG and CFG.WebAPI and CFG.WebAPI.Enable) then
+		return
+	end
+	-- attempt to send queued logs in order; stop on first failure to preserve ordering
+	while #LogBuffer > 0 do
+		local entry = table.remove(LogBuffer, 1)
+		local ok = trySendLog(entry)
+		if not ok then
+			-- put back to head and abort
+			table.insert(LogBuffer, 1, entry)
+			break
+		end
+	end
+end
+
+local function StartLogFlusher()
+	task.spawn(function()
+		while true do
+			task.wait(LOG_FLUSH_INTERVAL)
+			pcall(flushLogBuffer)
+		end
+	end)
+end
+
+local function SendWebLog(logType, payload)
+	-- Do NOT send any logs to the web dashboard by default.
+	-- To opt-in for lifecycle logs (server_start/server_stop), set
+	-- `CFG.WebAPI.AllowLifecycleLogs = true` in the developer-only `DEV_SECRETS.WebAPI`.
+	-- To opt-in for ALL logs, set `CFG.WebAPI.AllowAllLogs = true` instead.
+	local allowAll = CFG and CFG.WebAPI and CFG.WebAPI.AllowAllLogs
+	local allowLifecycle = CFG and CFG.WebAPI and CFG.WebAPI.AllowLifecycleLogs
+	-- Lifecycle logs are only sent when explicitly allowed. Non-lifecycle logs require AllowAllLogs.
+	if logType == "server_start" or logType == "server_stop" then
+		if not allowLifecycle then
+			return
+		end
+	else
+		if not allowAll then
+			return
+		end
+	end
+	local entry = {
+		type = logType,
+		gameName = CFG and CFG.GameName or nil,
+		placeId = tostring(game.PlaceId),
+		jobId = game.JobId,
+		timestamp = os.time(),
+		data = payload,
+	}
+	-- If web enabled, try immediate send and enqueue on failure; otherwise enqueue
+	if CFG and CFG.WebAPI and CFG.WebAPI.Enable then
+		task.spawn(function()
+			local ok = trySendLog(entry)
+			if not ok then
+				enqueueLog(entry)
+			end
+		end)
+	else
+		enqueueLog(entry)
+	end
+end
+
+-- ── ATTACH ADMIN: bind admin api_key to this place_id (called at startup)
+local function AttachAdmin()
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable then
+		return
+	end
+	if not cfg.AdminKey or cfg.AdminKey == "" then
+		Wrn("Admin API key missing or empty in WebAPI config; AttachAdmin aborted.")
+		return
+	end
+	task.spawn(function()
+		local ok, res = pcall(function()
+			return WebRequest("POST", "/api/roblox/attach-admin", {
+				admin_api_key = tostring(cfg.AdminKey),
+				placeId = tostring(game.PlaceId),
+				jobId = game.JobId,
+				gameName = CFG.GameName,
+			})
+		end)
+		if not ok then
+			Wrn("AttachAdmin failed: WebRequest error. Check WebAPI.ApiUrl and ApiSecret.")
+			return
+		end
+		if not res then
+			Wrn("AttachAdmin: no response from server. Check WebAPI.ApiUrl and ApiSecret.")
+			return
+		end
+		if res.ok then
+			Log("Attached admin API key to place_id: " .. tostring(res.place_id))
+		else
+			Wrn(
+				"AttachAdmin failed: invalid AdminKey or server error: "
+					.. tostring(res.error or res.message or "unknown")
+			)
+		end
+	end)
+end
+
+-- ── BAN SYNC: pull new bans from dashboard ────────────────────────
+local function PollWebBans()
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable then
+		return
+	end
+	task.spawn(function()
+		while true do
+			task.wait(cfg.SyncEvery or 30)
+			-- Pull active bans (tenant-scoped) and kick any matching players in this server
+			local res = WebRequest("GET", "/api/roblox/bans?place_id=" .. tostring(game.PlaceId), nil)
+			if res and res.bans then
+				for _, ban in ipairs(res.bans) do
+					local uid = tonumber(ban.user_id)
+					if uid then
+						local target = Players:GetPlayerByUserId(uid)
+						if target then
+							target:Kick((CFG.Moderation.BanMessage or "Banned: ") .. (ban.reason or ""))
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- ── HEARTBEAT: report online players to dashboard ──────────────────
+local function StartHeartbeat()
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable then
+		return
+	end
+	task.spawn(function()
+		while true do
+			task.wait(10)
+			local playerList = {}
+			for _, p in ipairs(Players:GetPlayers()) do
+				local rt = Runtime[p.UserId]
+				table.insert(playerList, {
+					user_id = tostring(p.UserId),
+					username = p.Name,
+					account_age = p.AccountAge,
+					flags = rt and rt.flags or 0,
+				})
+			end
+			WebRequest("POST", "/api/roblox/heartbeat", {
+				jobId = game.JobId,
+				gameName = CFG.GameName,
+				placeId = tostring(game.PlaceId),
+				players = playerList,
+			})
+		end
+	end)
+end
+
+-- ── COMMAND POLL: execute dashboard kick/ban commands ─────────────
+local function PollCommands()
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable then
+		return
+	end
+	task.spawn(function()
+		while true do
+			task.wait(5)
+			local res = WebRequest("GET", "/api/roblox/commands/pending?place_id=" .. tostring(game.PlaceId), nil)
+			if res and res.commands and #res.commands > 0 then
+				local executedIds = {}
+				for _, cmd in ipairs(res.commands) do
+					local uid = tonumber(cmd.user_id)
+					if uid then
+						if cmd.command == "kick" then
+							local target = Players:GetPlayerByUserId(uid)
+							if target then
+								KickSafe(
+									target,
+									"Kicked by admin via dashboard.\nReason: " .. (cmd.reason or "No reason given")
+								)
+								Log("Dashboard kick: " .. target.Name)
+							end
+						elseif cmd.command == "ban" then
+							Security.BanPlayer(
+								uid,
+								cmd.reason or "Banned via dashboard",
+								"Dashboard — " .. tostring(cmd.issued_by),
+								cmd.duration_hrs and (cmd.duration_hrs * 3600) or nil
+							)
+						end
+					end
+					table.insert(executedIds, cmd.id)
+				end
+				-- Mark all as executed in one call (include place_id for tenant scoping)
+				if #executedIds > 0 then
+					WebRequest(
+						"POST",
+						"/api/roblox/commands/executed",
+						{ ids = executedIds, place_id = tostring(game.PlaceId) }
+					)
+				end
+			end
+		end
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  DATA STORES
+-- ══════════════════════════════════════════════════════════════════════
+-- DataStores removed: bans/fingerprints are stored in Supabase via the Web API
+
+-- ══════════════════════════════════════════════════════════════════════
+--  AUTO-ADMIN: GAME OWNER + GROUP OWNER
+-- ══════════════════════════════════════════════════════════════════════
+local function IsAdminExempt(player)
+	local uid = player.UserId
+	local rt = Runtime[uid]
+	if ExemptSet[uid] then
+		return true
+	end
+	if AdminSet[uid] then
+		return true
+	end
+	if not CFG.AdminGroups then
+		return false
+	end
+	for groupId, minRole in pairs(CFG.AdminGroups) do
+		local success, role = pcall(function()
+			return GroupService:GetRoleInGroupAsync(uid, groupId)
+		end)
+		if success and role >= minRole then
+			AdminSet[uid] = true
+			ExemptSet[uid] = true
+			Log("Dynamic admin/exempt: " .. player.Name .. " role " .. role .. " in group " .. groupId)
+			return true
+		end
+	end
+	return false
+end
+
+local function RegisterAutoAdmins()
+	local creatorType = game.CreatorType
+	local creatorId = game.CreatorId
+
+	if creatorType == Enum.CreatorType.User then
+		AdminSet[creatorId] = true
+		ExemptSet[creatorId] = true
+		Log("Auto-admin/exempt: game owner UserID " .. tostring(creatorId))
+	elseif creatorType == Enum.CreatorType.Group then
+		-- Register group owner
+		pcall(function()
+			local info = GroupService:GetGroupInfoAsync(creatorId)
+			if info and info.Owner and info.Owner.Id then
+				AdminSet[info.Owner.Id] = true
+				ExemptSet[info.Owner.Id] = true
+				Log(
+					"Auto-admin/exempt: group owner "
+						.. tostring(info.Owner.Name)
+						.. " ["
+						.. tostring(info.Owner.Id)
+						.. "]"
+				)
+			end
+		end)
+	end
+
+	-- Manual admins from config (also exempt)
+	for _, uid in ipairs((CFG.Commands and CFG.Commands.Admins) or {}) do
+		AdminSet[uid] = true
+		ExemptSet[uid] = true
+	end
+
+	-- Load manual exemptions
+	for _, uid in ipairs((CFG.AdminExemptions or {}) ) do
+		ExemptSet[uid] = true
+	end
+
+	-- Group-based admins logged at join
+	if CFG.AdminGroups then
+		Log("Admin groups configured: " .. #CFG.AdminGroups .. " groups")
+	end
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  MODULE
+-- ══════════════════════════════════════════════════════════════════════
+local Security = {}
+
+-- ══════════════════════════════════════════════════════════════════════
+--  SAFE TELEPORT API  (call this before teleporting players in your game)
+--  Prevents false "teleport hack" flags from your own game logic.
+-- ══════════════════════════════════════════════════════════════════════
+function Security.SetSafeTeleport(player, enabled, durationSecs)
+	if not player then
+		return
+	end
+	SafeTeleportPlayers[player.UserId] = enabled
+	if enabled and durationSecs then
+		task.delay(durationSecs, function()
+			SafeTeleportPlayers[player.UserId] = nil
+		end)
+	end
+end
+
+-- Convenience: set safe teleport, run the function, then clear it
+function Security.SafeTeleportRun(player, fn, durationSecs)
+	Security.SetSafeTeleport(player, true, durationSecs or 3)
+	task.spawn(fn)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  BAN SYSTEM
+-- ══════════════════════════════════════════════════════════════════════
+local function RobloxBan(userId, reason, durationSecs)
+	local duration = (durationSecs and durationSecs > 0) and durationSecs or -1
+	local ok, err = pcall(function()
+		Players:BanAsync({
+			UserIds = { userId },
+			Duration = duration,
+			PrivateReason = reason or "CHL Secure ban",
+			DisplayReason = reason or "You have been banned.",
+			ExcludeAltAccounts = false,
+		})
+	end)
+	if not ok then
+		Wrn("BanAsync failed for " .. tostring(userId) .. ": " .. tostring(err))
+	end
+end
+
+local function RobloxUnban(userId)
+	pcall(function()
+		Players:UnbanAsync({ UserIds = { userId } })
+	end)
+end
+
+function Security.IsBanned(userId)
+	local res =
+		WebRequest("GET", "/api/roblox/banned/" .. tostring(userId) .. "?place_id=" .. tostring(game.PlaceId), nil)
+	if not res or not res.banned then
+		return false, nil
+	end
+	return true, { reason = res.reason, permanent = res.is_permanent, expires_at = res.expires_at }
+end
+
+function Security.BanPlayer(userId, reason, source, durationSecs)
+	RobloxBan(userId, reason, durationSecs)
+
+	-- Record ban in Supabase via the web API (include place_id)
+	WebRequest("POST", "/api/roblox/ban", {
+		user_id = tostring(userId),
+		username = "UID:" .. tostring(userId),
+		reason = reason or "Security violation",
+		source = source or "CHL Secure",
+		duration_secs = durationSecs or 0,
+		place_id = tostring(game.PlaceId),
+	})
+
+	local target = Players:GetPlayerByUserId(userId)
+	if target then
+		local banMsg = (CFG.Moderation and CFG.Moderation.BanMessage) or "You are banned.\nReason: "
+		local dur = (durationSecs and durationSecs > 0) and FormatTime(durationSecs) or "Permanent"
+		target:Kick(banMsg .. (reason or "") .. "\n(" .. dur .. ")")
+	end
+
+	local name = SafeName(userId)
+	local dur = (durationSecs and durationSecs > 0) and FormatTime(durationSecs) or "Permanent"
+
+	SendEmbed("ExploitDetection", {
+		color = Color("Exploit"),
+		title = "PLAYER BANNED",
+		fields = {
+			{ name = "Player", value = name, inline = true },
+			{ name = "User ID", value = tostring(userId), inline = true },
+			{ name = "Source", value = source or "System", inline = true },
+			{ name = "Reason", value = reason or "N/A", inline = false },
+			{ name = "Duration", value = dur, inline = true },
+		},
+	})
+	SendWebLog("ban", {
+		player_name = name,
+		player_id = userId,
+		reason = reason,
+		source = source,
+		duration = dur,
+	})
+	Log("Banned " .. name .. " [" .. tostring(userId) .. "]: " .. (reason or ""))
+end
+
+function Security.UnbanPlayer(userId)
+	RobloxUnban(userId)
+	-- Tell dashboard to mark ban inactive (include place_id)
+	WebRequest("POST", "/api/roblox/unban", { user_id = tostring(userId), place_id = tostring(game.PlaceId) })
+	local name = SafeName(userId)
+	SendWebLog("unban", { player_name = name, player_id = userId })
+	Log("Unbanned " .. name)
+end
+
+local function KickSafe(player, msg)
+	pcall(function()
+		player:Kick(msg or (CFG and CFG.Moderation and CFG.Moderation.KickMessage) or "Security violation.")
+	end)
+end
+
+local function WarnPlayer(player, msg)
+	local rt = Runtime[player.UserId]
+	if not rt then
+		return
+	end
+	rt.warnings = (rt.warnings or 0) + 1
+	-- Attempt to send in-game hint via TextChannel if available
+	pcall(function()
+		local warnMsg = (CFG.Moderation and CFG.Moderation.WarnMessage or "⚠ Warning: ") .. msg
+		local textCh = game:GetService("TextChatService"):FindFirstChild("TextChannels")
+		if textCh then
+			local ch = textCh:FindFirstChild("RBXSystem")
+			if ch then
+				ch:DisplaySystemMessage(warnMsg, player)
+			end
+		end
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  CHAT COMMANDS
+-- ══════════════════════════════════════════════════════════════════════
+local function ResolveTarget(arg)
+	local uid = tonumber(arg)
+	if uid then
+		return uid, SafeName(uid)
+	end
+	local id = SafeIdFromName(arg)
+	if id then
+		return id, arg
+	end
+	return nil, nil
+end
+
+local function HandleCommand(admin, msg)
+	local cfg = CFG.Commands
+	if not cfg or not cfg.Enable then
+		return
+	end
+	local prefix = cfg.Prefix or ">>"
+	if msg:sub(1, #prefix) ~= prefix then
+		return
+	end
+	local body = msg:sub(#prefix + 1):match("^%s*(.-)%s*$")
+	local parts = {}
+	for word in body:gmatch("%S+") do
+		parts[#parts + 1] = word
+	end
+	if #parts == 0 then
+		return
+	end
+	local cmd = parts[1]:lower()
+
+	if cmd == "ban" then
+		if #parts < 2 then
+			return
+		end
+		local uid, name = ResolveTarget(parts[2])
+		if not uid then
+			Log(">>ban: could not resolve '" .. parts[2] .. "'")
+			return
+		end
+		if AdminSet[uid] then
+			Log(">>ban: cannot ban another admin")
+			return
+		end
+		local reason = #parts >= 3 and table.concat(parts, " ", 3) or "Banned by admin"
+		Security.BanPlayer(uid, reason, "Admin: " .. admin.Name)
+		SendEmbed("ExploitDetection", {
+			color = Color("Exploit"),
+			title = "ADMIN BAN",
+			thumbnail = GetAvatar(admin.UserId),
+			fields = {
+				{ name = "Admin", value = admin.Name, inline = true },
+				{ name = "Target", value = name or parts[2], inline = true },
+				{ name = "Reason", value = reason, inline = false },
+				{ name = "Duration", value = "Permanent", inline = true },
+			},
+		})
+	elseif cmd == "kick" then
+		if #parts < 2 then
+			return
+		end
+		local uid, name = ResolveTarget(parts[2])
+		if not uid then
+			Log(">>kick: could not resolve '" .. parts[2] .. "'")
+			return
+		end
+		if AdminSet[uid] then
+			Log(">>kick: cannot kick another admin")
+			return
+		end
+		local reason = #parts >= 3 and table.concat(parts, " ", 3) or "Kicked by admin"
+		local target = Players:GetPlayerByUserId(uid)
+		if target then
+			KickSafe(target, "Kicked by admin.\nReason: " .. reason)
+			SendEmbed("ExploitDetection", {
+				color = Color("Info"),
+				title = "ADMIN KICK",
+				thumbnail = GetAvatar(admin.UserId),
+				fields = {
+					{ name = "Admin", value = admin.Name, inline = true },
+					{ name = "Target", value = name or parts[2], inline = true },
+					{ name = "Reason", value = reason, inline = false },
+				},
+			})
+		else
+			Log(">>kick: '" .. parts[2] .. "' is not in this server")
+		end
+	elseif cmd == "unban" then
+		if #parts < 2 then
+			return
+		end
+		local uid = tonumber(parts[2])
+		if not uid then
+			Log(">>unban: provide a numeric UserID")
+			return
+		end
+		local name = SafeName(uid)
+		Security.UnbanPlayer(uid)
+		SendEmbed("ExploitDetection", {
+			color = Color("Join"),
+			title = "ADMIN UNBAN",
+			thumbnail = GetAvatar(admin.UserId),
+			fields = {
+				{ name = "Admin", value = admin.Name, inline = true },
+				{ name = "Target", value = name, inline = true },
+				{ name = "User ID", value = tostring(uid), inline = true },
+			},
+		})
+	elseif cmd == "warn" then
+		if #parts < 3 then
+			return
+		end
+		local uid, name = ResolveTarget(parts[2])
+		if not uid then
+			return
+		end
+		local reason = table.concat(parts, " ", 3)
+		local target = Players:GetPlayerByUserId(uid)
+		if target then
+			WarnPlayer(target, reason)
+			Log(admin.Name .. " warned " .. (name or parts[2]) .. ": " .. reason)
+		end
+	elseif cmd == "lookup" then
+		if #parts < 2 then
+			return
+		end
+		local uid, name = ResolveTarget(parts[2])
+		if not uid then
+			return
+		end
+		local banned, rec = Security.IsBanned(uid)
+		local rt = Runtime[uid]
+		Log(
+			"LOOKUP "
+				.. tostring(name)
+				.. " ["
+				.. tostring(uid)
+				.. "] | Banned: "
+				.. tostring(banned)
+				.. " | Flags: "
+				.. tostring(rt and rt.flags or 0)
+				.. (rec and " | Reason: " .. (rec.reason or "") or "")
+		)
+	elseif cmd == "flags" then
+		if #parts < 2 then
+			return
+		end
+		local uid = tonumber(parts[2]) or SafeIdFromName(parts[2])
+		if not uid then
+			return
+		end
+		local rt = Runtime[uid]
+		Log("FLAGS " .. SafeName(uid) .. " [" .. tostring(uid) .. "]: " .. tostring(rt and rt.flags or 0))
+	elseif cmd == "logstatus" or cmd == "logs" then
+		-- Show current logging configuration/status to the admin who ran the command
+		local w = CFG and CFG.WebAPI or {}
+		local adminKeyPresent = (w.AdminKey and w.AdminKey ~= "")
+		local webEnabled = (w.Enable and w.ApiUrl and w.ApiUrl ~= "")
+		local allowLifecycle = (w.AllowLifecycleLogs == true)
+		local allowAll = (w.AllowAllLogs == true)
+		local bufferCount = (type(LogBuffer) == "table") and #LogBuffer or 0
+		local msg = string.format(
+			"Logging status — AdminKey: %s | WebAPI: %s | AllowLifecycle: %s | AllowAll: %s | Buffered: %d",
+			tostring(adminKeyPresent),
+			tostring(webEnabled),
+			tostring(allowLifecycle),
+			tostring(allowAll),
+			bufferCount
+		)
+		-- send as a system message to the admin (if TextChat available) and log server-side
+		pcall(function()
+			local tcs = game:GetService("TextChatService")
+			local channels = tcs and tcs:FindFirstChild("TextChannels")
+			if channels then
+				local ch = channels:FindFirstChild("RBXSystem")
+				if ch then
+					ch:DisplaySystemMessage(msg, admin)
+				end
+			end
+		end)
+		Log(msg)
+	end
+end
+
+local function StartCommandListener(player)
+	local cfg = CFG.Commands
+	if not cfg or not cfg.Enable then
+		return
+	end
+	if not AdminSet[player.UserId] then
+		return
+	end
+	player.Chatted:Connect(function(msg)
+		local prefix = cfg.Prefix or ">>"
+		if msg:sub(1, #prefix) == prefix then
+			task.spawn(HandleCommand, player, msg)
+		end
+	end)
+	Log("Admin commands active for " .. player.Name .. " (admin)")
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  ACCOUNT SCREENING
+-- ══════════════════════════════════════════════════════════════════════
+local function ComputeRiskScore(player)
+	local cfg = CFG.AccountScreening
+	local score, flags = 0, {}
+	local age = player.AccountAge
+
+	if age < 1 then
+		score = score + cfg.AgeScore.Under1Day
+		table.insert(flags, "Account age: less than 1 day")
+	elseif age < 3 then
+		score = score + cfg.AgeScore.Under3Days
+		table.insert(flags, "Account age: less than 3 days")
+	elseif age < 7 then
+		score = score + cfg.AgeScore.Under7Days
+		table.insert(flags, "Account age: less than 7 days")
+	elseif age < 30 then
+		score = score + cfg.AgeScore.Under30Days
+		table.insert(flags, "Account age: less than 30 days")
+	elseif age < 90 then
+		score = score + cfg.AgeScore.Under90Days
+	end
+
+	local friendCount = 0
+	pcall(function()
+		local page = Players:GetFriendsAsync(player.UserId)
+		if page then
+			friendCount = #page:GetCurrentPage()
+		end
+	end)
+	if friendCount == 0 then
+		score += cfg.FriendScore.ZeroFriends
+		table.insert(flags, "No friends")
+	elseif friendCount < 5 then
+		score += cfg.FriendScore.Under5
+		table.insert(flags, "Fewer than 5 friends")
+	end
+
+	if player.MembershipType == Enum.MembershipType.Premium then
+		score -= cfg.PremiumDeduction
+	end
+	for _, bid in ipairs(cfg.TrustedBadgeIds or {}) do
+		local has = false
+		pcall(function()
+			has = BadgeService:UserHasBadgeAsync(player.UserId, bid)
+		end)
+		if has then
+			score -= 40
+		end
+	end
+
+	return math.max(0, score), flags
+end
+
+local function RunAccountScreening(player)
+	local cfg = CFG.AccountScreening
+	if not cfg or not cfg.Enable then
+		return
+	end
+	if not player or not player.Parent then
+		return
+	end
+
+	-- Hard minimum age
+	if (cfg.HardMinAgeDays or 0) > 0 and player.AccountAge < cfg.HardMinAgeDays then
+		SendEmbed("AccountScreening", {
+			color = Color("NewAccount"),
+			title = "ACCOUNT SCREENED — KICKED (Hard Min Age)",
+			thumbnail = GetAvatar(player.UserId),
+			fields = {
+				{ name = "Player", value = player.Name, inline = true },
+				{ name = "Account Age", value = player.AccountAge .. " days", inline = true },
+				{ name = "Reason", value = "Minimum required: " .. cfg.HardMinAgeDays .. "d", inline = false },
+			},
+		})
+		SendWebLog("screening_kick", {
+			player_name = player.Name,
+			player_id = player.UserId,
+			reason = "Hard min age: " .. cfg.HardMinAgeDays .. "d",
+			age = player.AccountAge,
+		})
+		KickSafe(player, "Your account must be at least " .. cfg.HardMinAgeDays .. " days old to play.")
+		return
+	end
+
+	local score, flags = ComputeRiskScore(player)
+
+	if score >= cfg.KickThreshold then
+		SendEmbed("AccountScreening", {
+			color = Color("NewAccount"),
+			title = "ACCOUNT SCREENED — KICKED",
+			thumbnail = GetAvatar(player.UserId),
+			fields = {
+				{ name = "Player", value = player.Name, inline = true },
+				{ name = "User ID", value = tostring(player.UserId), inline = true },
+				{ name = "Acc. Age", value = player.AccountAge .. " days", inline = true },
+				{ name = "Risk Score", value = tostring(score) .. "/" .. tostring(cfg.KickThreshold), inline = true },
+				{ name = "Signals", value = #flags > 0 and table.concat(flags, "\n") or "Multiple", inline = false },
+			},
+		})
+		SendWebLog("screening_kick", {
+			player_name = player.Name,
+			player_id = player.UserId,
+			score = score,
+			signals = flags,
+			age = player.AccountAge,
+		})
+		KickSafe(player, "Your account does not meet the requirements to join this game.")
+	elseif score >= cfg.WarnThreshold then
+		SendEmbed("AccountScreening", {
+			color = Color("Info"),
+			title = "ACCOUNT SCREENED — MONITORING",
+			thumbnail = GetAvatar(player.UserId),
+			fields = {
+				{ name = "Player", value = player.Name, inline = true },
+				{ name = "Acc. Age", value = player.AccountAge .. " days", inline = true },
+				{ name = "Risk Score", value = tostring(score), inline = true },
+				{ name = "Signals", value = table.concat(flags, "\n"), inline = false },
+			},
+		})
+		SendWebLog("screening_warn", {
+			player_name = player.Name,
+			player_id = player.UserId,
+			score = score,
+			signals = flags,
+			age = player.AccountAge,
+		})
+	end
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  ALT DETECTION
+-- ══════════════════════════════════════════════════════════════════════
+local function CompareFingerprints(a, b)
+	local weights = CFG.AltDetection.SignalWeights
+	local total, matched = 0, 0
+	for sig, w in pairs(weights) do
+		if a[sig] ~= nil and b[sig] ~= nil then
+			total += w
+			if tostring(a[sig]) == tostring(b[sig]) then
+				matched += w
+			end
+		end
+	end
+	return total > 0 and math.floor((matched / total) * 100) or 0
+end
+local function OnFingerprintReceived(player, rawFp)
+	if typeof(rawFp) ~= "table" then
+		return
+	end
+	local rt = Runtime[player.UserId]
+	if not rt or rt.fpDone then
+		return
+	end
+	rt.fpDone = true
+	local allowed = {
+		"Platform",
+		"Locale",
+		"ScreenWidth",
+		"ScreenHeight",
+		"GraphicsMode",
+		"QualityLevel",
+		"KeyboardType",
+		"TouchEnabled",
+		"GyroEnabled",
+	}
+	local fp = {}
+	for _, k in ipairs(allowed) do
+		fp[k] = rawFp[k]
+	end
+	rt.fingerprint = fp
+	-- Send fingerprint to dashboard for storage and alt-checking (include place_id)
+	local res = WebRequest(
+		"POST",
+		"/api/roblox/altcheck",
+		{ user_id = tostring(player.UserId), fingerprint = fp, place_id = tostring(game.PlaceId) }
+	)
+	if res and res.action == "ban" then
+		Security.BanPlayer(
+			player.UserId,
+			"Alt of banned user "
+				.. tostring(res.matched_user_id)
+				.. " — "
+				.. tostring(res.confidence)
+				.. "% fingerprint match",
+			"CHL Secure — Alt Detection"
+		)
+	elseif res and res.action == "flag" then
+		SendWebLog("alt_detection", {
+			player_name = player.Name,
+			player_id = player.UserId,
+			matched_id = res.matched_user_id,
+			confidence = res.confidence,
+			action = "flag",
+		})
+	end
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  GUI INJECTION DETECTION  (with confirmation to reduce false positives)
+-- ══════════════════════════════════════════════════════════════════════
+local function HandleForeignGui(player, guiName, guiClass, guiParent)
+	local cfg = CFG.GuiDetection
+	local action = (cfg and cfg.Action) or "kick"
+	Wrn(
+		"[GuiDetect] "
+			.. player.Name
+			.. " — unauthorized GUI: "
+			.. tostring(guiName)
+			.. " ("
+			.. tostring(guiClass)
+			.. ") parent="
+			.. tostring(guiParent)
+	)
+	SendEmbed("GuiDetection", {
+		color = Color("GuiInject"),
+		title = "GUI INJECTION DETECTED",
+		thumbnail = GetAvatar(player.UserId),
+		fields = {
+			{ name = "Player", value = player.Name, inline = true },
+			{ name = "User ID", value = tostring(player.UserId), inline = true },
+			{ name = "Acc. Age", value = player.AccountAge .. " days", inline = true },
+			{ name = "GUI Name", value = guiName, inline = true },
+			{ name = "Class", value = guiClass, inline = true },
+			{ name = "Parent", value = tostring(guiParent or "-"), inline = true },
+			{ name = "Action", value = action:upper(), inline = true },
+		},
+	})
+	SendWebLog("gui_injection", {
+		player_name = player.Name,
+		player_id = player.UserId,
+		gui_name = guiName,
+		gui_class = guiClass,
+		gui_parent = guiParent,
+		action = action,
+	})
+	if action == "ban" then
+		Security.BanPlayer(player.UserId, "GUI injection: " .. guiName, "CHL Secure — GUI Detector")
+	elseif action == "kick" then
+		KickSafe(player, "Security violation: unauthorized GUI detected.")
+	end
+end
+
+local function ProcessGuiCandidate(player, guiName, guiClass, guiParent)
+	if IsAdminExempt(player) then
+		return
+	end
+	local cfg = CFG.GuiDetection
+	if not cfg or not cfg.Enable then
+		return
+	end
+	if not player or not player.Parent then
+		return
+	end
+	local rt = Runtime[player.UserId]
+	if not rt then
+		return
+	end
+	-- Use parent-scoped suspect keys to avoid conflating GUI names across different containers
+	local suspectKey = tostring(guiParent or "PlayerGui") .. "|" .. tostring(guiName)
+
+	if not WhitelistSet[guiName] then
+		if cfg.ConfirmBeforeAct then
+			if not rt.guiSuspects then
+				rt.guiSuspects = {}
+			end
+			if rt.guiSuspects[suspectKey] then
+				HandleForeignGui(player, guiName, guiClass, guiParent)
+			else
+				rt.guiSuspects[suspectKey] = Now()
+				Wrn(
+					"[GuiDetect] Suspicious GUI first seen: "
+						.. player.Name
+						.. " — "
+						.. tostring(guiName)
+						.. " parent="
+						.. tostring(guiParent)
+				)
+			end
+		else
+			HandleForeignGui(player, guiName, guiClass, guiParent)
+			return
+		end
+	end
+
+	-- Clean up suspects older than confirm window
+	if rt.guiSuspects and cfg.ConfirmWindowSecs then
+		for name, t in pairs(rt.guiSuspects) do
+			if Now() - t > cfg.ConfirmWindowSecs then
+				rt.guiSuspects[name] = nil
+			end
+		end
+	end
+end
+
+local function ScanPlayerGui(player)
+	if not player or not player.Parent then
+		return
+	end
+	local pg = player:FindFirstChild("PlayerGui")
+	if not pg then
+		return
+	end
+	local cfg = CFG.GuiDetection
+	local rt = Runtime[player.UserId]
+	if not rt then
+		return
+	end
+
+	for _, child in ipairs(pg:GetChildren()) do
+		-- Delegate per-child handling so client-reported candidates can reuse the logic
+		ProcessGuiCandidate(player, child.Name, child.ClassName, "PlayerGui")
+	end
+end
+
+local function StartGuiMonitor(player)
+	local cfg = CFG.GuiDetection
+	if not cfg or not cfg.Enable then
+		return
+	end
+	task.delay(cfg.ScanDelay or 8, function()
+		if not player or not player.Parent then
+			return
+		end
+		ScanPlayerGui(player)
+		task.spawn(function()
+			while player and player.Parent do
+				task.wait(cfg.RescanInterval or 12)
+				ScanPlayerGui(player)
+			end
+		end)
+		local pg = player:FindFirstChild("PlayerGui")
+		if pg then
+			pg.ChildAdded:Connect(function(child)
+				task.delay(3, function()
+					if child and child.Parent and player and player.Parent then
+						if not WhitelistSet[child.Name] then
+							ScanPlayerGui(player)
+						end
+					end
+				end)
+			end)
+		end
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  ANTICHEAT  (false-positive-resistant via consecutive hit confirmation)
+-- ══════════════════════════════════════════════════════════════════════
+local function FlagPlayer(player, reason, severity)
+	if IsAdminExempt(player) then
+		return
+	end
+	local data = Runtime[player.UserId]
+	if not data then
+		return
+	end
+	data.flags += 1
+	local cfg = CFG.Anticheat
+	Wrn("[Anticheat] " .. player.Name .. " — flag #" .. data.flags .. ": " .. reason)
+	SendEmbed("ExploitDetection", {
+		color = Color("Exploit"),
+		title = "EXPLOIT DETECTED",
+		thumbnail = GetAvatar(player.UserId),
+		fields = {
+			{ name = "Player", value = player.Name, inline = true },
+			{ name = "User ID", value = tostring(player.UserId), inline = true },
+			{ name = "Acc. Age", value = player.AccountAge .. " days", inline = true },
+			{ name = "Detection", value = reason, inline = false },
+			{ name = "Flags", value = tostring(data.flags) .. "/" .. tostring(cfg.FlagsBeforeBan), inline = false },
+		},
+	})
+	SendWebLog("exploit", {
+		player_name = player.Name,
+		player_id = player.UserId,
+		detection = reason,
+		flag_count = data.flags,
+	})
+	if data.flags >= cfg.FlagsBeforeBan then
+		Security.BanPlayer(player.UserId, "Exploiting — " .. reason, "CHL Secure — Anticheat")
+	elseif data.flags >= cfg.FlagsBeforeKick then
+		KickSafe(player, "You were removed for cheating.")
+	end
+end
+
+-- Increments per-check counter; only flags after ConfirmHits consecutive violations
+local function ConsecutiveFlag(player, checkKey, reason)
+	local rt = Runtime[player.UserId]
+	if not rt then
+		return
+	end
+	if not rt.consecutiveHits then
+		rt.consecutiveHits = {}
+	end
+	rt.consecutiveHits[checkKey] = (rt.consecutiveHits[checkKey] or 0) + 1
+	local needed = CFG.Anticheat.ConfirmHits or 2
+	if rt.consecutiveHits[checkKey] >= needed then
+		rt.consecutiveHits[checkKey] = 0
+		FlagPlayer(player, reason)
+	end
+end
+
+local function ClearConsecutive(rt, checkKey)
+	if rt and rt.consecutiveHits then
+		rt.consecutiveHits[checkKey] = 0
+	end
+end
+
+local function CheckHumanoid(player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local cfg = CFG.Anticheat
+	local rt = Runtime[player.UserId]
+	if not rt then
+		return
+	end
+
+	-- Speed check with tolerance buffer
+	local speedTolerance = cfg.MaxWalkSpeed * (1 + (cfg.SpeedTolerancePct or 15) / 100)
+	if hum.WalkSpeed > speedTolerance then
+		ConsecutiveFlag(player, "walkspeed", "Speed hack — WalkSpeed: " .. hum.WalkSpeed)
+		hum.WalkSpeed = 16
+	else
+		ClearConsecutive(rt, "walkspeed")
+	end
+
+	if hum.JumpPower > cfg.MaxJumpPower * 1.1 then
+		ConsecutiveFlag(player, "jumppower", "Jump hack — JumpPower: " .. hum.JumpPower)
+		hum.JumpPower = 50
+	else
+		ClearConsecutive(rt, "jumppower")
+	end
+
+	if cfg.MaxHealth > 0 and hum.MaxHealth > cfg.MaxHealth * 1.5 then
+		ConsecutiveFlag(player, "maxhealth", "Health hack — MaxHealth: " .. hum.MaxHealth)
+		hum.MaxHealth = cfg.MaxHealth
+		hum.Health = cfg.MaxHealth
+	else
+		ClearConsecutive(rt, "maxhealth")
+	end
+end
+
+local function CheckPosition(player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local data = Runtime[player.UserId]
+	if not data then
+		return
+	end
+	local cfg = CFG.Anticheat
+	local pos = hrp.Position
+
+	if data.lastPos then
+		local dist = (pos - data.lastPos).Magnitude
+		-- Skip if this player's game logic is doing a safe teleport
+		if not SafeTeleportPlayers[player.UserId] then
+			if dist > cfg.TeleportThreshold then
+				FlagPlayer(player, "Teleport hack — " .. math.floor(dist) .. " studs")
+				data.lastPos = pos
+				return
+			elseif dist > cfg.MaxTravelPerTick then
+				ConsecutiveFlag(player, "position_speed", "Speed (position) — " .. math.floor(dist) .. " studs/tick")
+			else
+				ClearConsecutive(data, "position_speed")
+			end
+		end
+	end
+	data.lastPos = pos
+end
+
+local function CheckFly(player)
+	local char = player.Character
+	if not char then
+		return
+	end
+	local hrp = char:FindFirstChild("HumanoidRootPart")
+	if not hrp then
+		return
+	end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then
+		return
+	end
+	local data = Runtime[player.UserId]
+	if not data then
+		return
+	end
+	local cfg = CFG.Anticheat
+
+	local onGround = hum.FloorMaterial ~= Enum.Material.Air
+	local falling = hrp.AssemblyLinearVelocity.Y < cfg.SafeFallVelocity
+
+	if onGround or falling then
+		data.airTime = 0
+		ClearConsecutive(data, "fly")
+		return
+	end
+
+	data.airTime = (data.airTime or 0) + cfg.TickRate
+	if data.airTime > cfg.MaxAirTimeSecs then
+		ConsecutiveFlag(player, "fly", "Fly hack — airborne " .. math.floor(data.airTime) .. "s")
+		data.airTime = 0
+	end
+end
+
+function Security.RegisterRemoteHit(player, remoteName)
+	local uid = player.UserId
+	if not RemoteRateLog[uid] then
+		RemoteRateLog[uid] = {}
+	end
+	local log = RemoteRateLog[uid]
+	local now = os.clock()
+	if not log[remoteName] or now > log[remoteName].reset then
+		log[remoteName] = { count = 0, reset = now + 1 }
+	end
+	log[remoteName].count += 1
+	if log[remoteName].count > CFG.Anticheat.MaxRemotePerSec then
+		FlagPlayer(player, "Remote spam — " .. remoteName .. ": " .. log[remoteName].count .. "/s")
+		log[remoteName].count = 0
+	end
+end
+
+local function StartAnticheat()
+	if not CFG.Anticheat.Enable then
+		return
+	end
+	local tick = CFG.Anticheat.TickRate or 1
+	RunService.Heartbeat:Connect(function()
+		local now = os.clock()
+		for _, player in ipairs(Players:GetPlayers()) do
+			local data = Runtime[player.UserId]
+			if data and (now - (data.lastCheck or 0)) >= tick then
+				data.lastCheck = now
+				task.spawn(CheckHumanoid, player)
+				task.spawn(CheckPosition, player)
+				task.spawn(CheckFly, player)
+			end
+		end
+	end)
+end
+
+local function StartFlagDecay(player)
+	local d = CFG.Anticheat.FlagDecaySecs or 0
+	if d <= 0 then
+		return
+	end
+	task.spawn(function()
+		while Players:GetPlayerByUserId(player.UserId) do
+			task.wait(d)
+			local rt = Runtime[player.UserId]
+			if rt then
+				rt.flags = math.max(0, rt.flags - 1)
+			end
+		end
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  CHAT MONITOR
+-- ══════════════════════════════════════════════════════════════════════
+local function StartChatMonitor(player)
+	local cfg = CFG.ChatMonitor
+	if not cfg or not cfg.Enable then
+		return
+	end
+	local prefix = (CFG.Commands and CFG.Commands.Prefix) or ">>"
+
+	player.Chatted:Connect(function(msg)
+		-- Don't process admin commands as chat violations
+		if msg:sub(1, #prefix) == prefix and AdminSet[player.UserId] then
+			return
+		end
+		local data = Runtime[player.UserId]
+		if not data then
+			return
+		end
+		local low = msg:lower()
+		local now = os.time()
+
+		-- Banned phrase check
+		for _, phrase in ipairs(cfg.BannedPhrases or {}) do
+			if low:find(phrase, 1, true) then
+				SendEmbed("ChatLogs", {
+					color = Color("Chat"),
+					title = "CHAT VIOLATION — BANNED PHRASE",
+					fields = {
+						{ name = "Player", value = player.Name, inline = true },
+						{ name = "User ID", value = tostring(player.UserId), inline = true },
+						{ name = "Phrase", value = phrase, inline = true },
+						{ name = "Message", value = msg:sub(1, 200), inline = false },
+					},
+				})
+				SendWebLog("chat_violation", {
+					player_name = player.Name,
+					player_id = player.UserId,
+					violation = "banned_phrase",
+					phrase = phrase,
+					message = msg:sub(1, 200),
+				})
+				local p = cfg.PhrasePunishment or "kick"
+				if p == "kick" then
+					KickSafe(player, "Kicked: chat violation.")
+				end
+				return
+			end
+		end
+
+		-- Repeat spam
+		if data.lastMsg == low then
+			data.repeatCount = (data.repeatCount or 1) + 1
+			if data.repeatCount >= (cfg.RepeatLimit or 4) then
+				SendEmbed("ChatLogs", {
+					color = Color("Chat"),
+					title = "CHAT VIOLATION — REPEAT SPAM",
+					fields = {
+						{ name = "Player", value = player.Name, inline = true },
+						{ name = "Message", value = msg:sub(1, 200), inline = false },
+					},
+				})
+				SendWebLog("chat_violation", {
+					player_name = player.Name,
+					player_id = player.UserId,
+					violation = "repeat_spam",
+					message = msg:sub(1, 200),
+				})
+				KickSafe(player, "Kicked: repeated message spam.")
+				data.repeatCount = 0
+			end
+		else
+			data.repeatCount = 1
+			data.lastMsg = low
+		end
+
+		-- Flood check
+		if now - (data.floodWin or 0) > (cfg.FloodInterval or 5) then
+			data.floodWin = now
+			data.floodCount = 0
+		end
+		data.floodCount = (data.floodCount or 0) + 1
+		if data.floodCount > (cfg.FloodLimit or 8) then
+			SendEmbed("ChatLogs", {
+				color = Color("Chat"),
+				title = "CHAT VIOLATION — FLOOD",
+				fields = {
+					{ name = "Player", value = player.Name, inline = true },
+					{ name = "User ID", value = tostring(player.UserId), inline = true },
+				},
+			})
+			SendWebLog("chat_violation", {
+				player_name = player.Name,
+				player_id = player.UserId,
+				violation = "flood",
+			})
+			KickSafe(player, "Kicked: message flood.")
+			data.floodCount = 0
+		end
+
+		-- Log all chat to dashboard
+		SendWebLog("chat", {
+			player_name = player.Name,
+			player_id = player.UserId,
+			message = msg:sub(1, 200),
+		})
+	end)
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  JOIN / LEAVE / SERVER LOGS
+-- ══════════════════════════════════════════════════════════════════════
+local function LogJoin(player)
+	SendEmbed("PlayerLogs", {
+		color = Color("Join"),
+		title = "PLAYER JOINED",
+		thumbnail = GetAvatar(player.UserId),
+		fields = {
+			{ name = "Player", value = player.Name, inline = true },
+			{ name = "User ID", value = tostring(player.UserId), inline = true },
+			{ name = "Acc. Age", value = player.AccountAge .. " days", inline = true },
+			{
+				name = "Server Pop.",
+				value = tostring(#Players:GetPlayers()) .. "/" .. tostring(Players.MaxPlayers),
+				inline = true,
+			},
+		},
+	})
+	SendWebLog("join", {
+		player_name = player.Name,
+		player_id = player.UserId,
+		account_age = player.AccountAge,
+		server_pop = #Players:GetPlayers(),
+	})
+end
+
+local function LogLeave(player)
+	local rt = Runtime[player.UserId]
+	local session = rt and FormatTime(os.time() - rt.joinTime) or "unknown"
+	SendEmbed("PlayerLogs", {
+		color = Color("Leave"),
+		title = "PLAYER LEFT",
+		fields = {
+			{ name = "Player", value = player.Name, inline = true },
+			{ name = "User ID", value = tostring(player.UserId), inline = true },
+			{ name = "Session", value = session, inline = true },
+			{ name = "Remaining", value = tostring(#Players:GetPlayers()) .. " players", inline = true },
+		},
+	})
+	SendWebLog("leave", {
+		player_name = player.Name,
+		player_id = player.UserId,
+		session_time = session,
+		flags = rt and rt.flags or 0,
+	})
+end
+
+local function LogServerStart()
+	SendEmbed("ServerLogs", {
+		color = Color("ServerUp"),
+		title = "SERVER ONLINE",
+		fields = {
+			{ name = "Game", value = CFG.GameName or "Unknown", inline = true },
+			{ name = "Place ID", value = tostring(game.PlaceId), inline = true },
+			{ name = "Job ID", value = game.JobId, inline = true },
+			{ name = "Max Players", value = tostring(Players.MaxPlayers), inline = true },
+		},
+	})
+	SendWebLog("server_start", {
+		game_name = CFG.GameName,
+		place_id = tostring(game.PlaceId),
+		max_players = Players.MaxPlayers,
+	})
+end
+
+local function LogServerShutdown()
+	SendEmbed("ServerLogs", {
+		color = Color("ServerDown"),
+		title = "SERVER OFFLINE",
+		fields = {
+			{ name = "Uptime", value = FormatTime(os.time() - ServerStart), inline = true },
+			{ name = "Job ID", value = game.JobId, inline = true },
+		},
+	})
+	SendWebLog("server_stop", { uptime_secs = os.time() - ServerStart })
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  PLAYER ADDED / REMOVING
+-- ══════════════════════════════════════════════════════════════════════
+local function OnPlayerAdded(player)
+	-- Hard-coded permanent ban list
+	for _, uid in ipairs((CFG.Moderation and CFG.Moderation.PermanentBanList) or {}) do
+		if player.UserId == uid then
+			player:Kick((CFG.Moderation.BanMessage or "Banned: ") .. "Permanent ban.")
+			return
+		end
+	end
+
+	-- DataStore ban check
+	local banned, rec = Security.IsBanned(player.UserId)
+	if banned then
+		local msg = (CFG.Moderation.BanMessage or "Banned: ") .. (rec and rec.reason or "")
+		player:Kick(msg)
+		return
+	end
+
+	Runtime[player.UserId] = {
+		joinTime = os.time(),
+		flags = 0,
+		lastPos = nil,
+		airTime = 0,
+		lastCheck = 0,
+		lastMsg = "",
+		repeatCount = 0,
+		floodCount = 0,
+		floodWin = 0,
+		fpDone = false,
+		warnings = 0,
+		consecutiveHits = {},
+		guiSuspects = {},
+	}
+
+	LogJoin(player)
+	task.spawn(RunAccountScreening, player)
+	StartChatMonitor(player)
+	StartCommandListener(player)
+	StartFlagDecay(player)
+	StartGuiMonitor(player)
+
+	-- Notify if no fingerprint received after 10s
+	task.spawn(function()
+		task.wait(10)
+		local rt = Runtime[player.UserId]
+		if rt and not rt.fpDone then
+			Log("No fingerprint from " .. player.Name .. " — alt check skipped")
+		end
+	end)
+
+	player.CharacterAdded:Connect(function()
+		local rt = Runtime[player.UserId]
+		if rt then
+			rt.lastPos = nil
+			rt.airTime = 0
+			rt.consecutiveHits = {}
+		end
+	end)
+end
+
+local function OnPlayerRemoving(player)
+	LogLeave(player)
+	Runtime[player.UserId] = nil
+	RemoteRateLog[player.UserId] = nil
+	SafeTeleportPlayers[player.UserId] = nil
+end
+
+-- ══════════════════════════════════════════════════════════════════════
+--  INIT
+-- ══════════════════════════════════════════════════════════════════════
+function Security.Init(ownerConfig)
+	assert(type(ownerConfig) == "table", "[CHL Secure] Init() requires the config table from SecurityConfig.")
+	CFG = ownerConfig
+
+	-- Merge developer-only secrets into owner-provided config (keeps ApiUrl/ApiSecret/AdminKey
+	-- out of the owner-visible SecurityConfig.lua). DEV_SECRETS is present in the
+	-- developer upload of this module; if populated it overrides the corresponding
+	-- fields in CFG.WebAPI.
+	CFG.WebAPI = CFG.WebAPI or {}
+	if DEV_SECRETS and DEV_SECRETS.WebAPI then
+		for k, v in pairs(DEV_SECRETS.WebAPI) do
+			if v ~= nil and not (type(v) == "string" and v == "") then
+				CFG.WebAPI[k] = v
+			end
+		end
+	end
+
+	-- Warn if AdminKey is missing/empty so the server operator sees it in output
+	if not (CFG.WebAPI and CFG.WebAPI.AdminKey and CFG.WebAPI.AdminKey ~= "") then
+		Wrn(
+			"Admin API key missing in WebAPI config; auto-attach disabled. Add AdminKey to SecurityConfig or DEV_SECRETS.WebAPI.AdminKey."
+		)
+	end
+
+	CFG.Colors = CFG.Colors
+		or {
+			Join = Color3.fromRGB(56, 139, 66),
+			Leave = Color3.fromRGB(100, 100, 100),
+			NewAccount = Color3.fromRGB(180, 120, 0),
+			AltAccount = Color3.fromRGB(180, 30, 30),
+			GuiInject = Color3.fromRGB(120, 0, 180),
+			Exploit = Color3.fromRGB(180, 20, 20),
+			Chat = Color3.fromRGB(40, 100, 180),
+			ServerUp = Color3.fromRGB(30, 160, 90),
+			ServerDown = Color3.fromRGB(80, 80, 80),
+			Info = Color3.fromRGB(50, 100, 200),
+		}
+
+	Log("Starting CHL Secure v2.0...")
+
+	-- Build whitelist set
+	WhitelistSet = {}
+	for _, name in ipairs((CFG.GuiDetection and CFG.GuiDetection.WhitelistedNames) or {}) do
+		WhitelistSet[name] = true
+	end
+
+	-- Build admin and exempt sets (UserIds + groups)
+	AdminSet = {}
+	ExemptSet = {}
+
+	-- Load manual exemptions
+	for _, uid in ipairs(CFG.AdminExemptions or {}) do
+		ExemptSet[uid] = true
+	end
+
+	RegisterAutoAdmins()
+
+	-- Start log flusher so queued logs are sent to the dashboard when reachable
+	StartLogFlusher()
+
+	InjectClient()
+
+	-- Remotes folder
+	local folder = ReplicatedStorage:FindFirstChild("_CHL_Remotes")
+	if not folder then
+		folder = Instance.new("Folder")
+		folder.Name = "_CHL_Remotes"
+		folder.Parent = ReplicatedStorage
+	end
+	FPRemote = folder:FindFirstChild("_CHL_FP")
+	if not FPRemote then
+		FPRemote = Instance.new("RemoteEvent")
+		FPRemote.Name = "_CHL_FP"
+		FPRemote.Parent = folder
+	end
+	FPRemote.OnServerEvent:Connect(function(p, fp)
+		OnFingerprintReceived(p, fp)
+	end)
+
+	-- Remote for client-reported GUI additions (clients report newly added PlayerGui children)
+	local GUIRemote = folder:FindFirstChild("_CHL_GUI")
+	if not GUIRemote then
+		GUIRemote = Instance.new("RemoteEvent")
+		GUIRemote.Name = "_CHL_GUI"
+		GUIRemote.Parent = folder
+	end
+	GUIRemote.OnServerEvent:Connect(function(p, guiName, guiClass, guiParent)
+		if type(guiName) ~= "string" then
+			return
+		end
+		-- Track remote usage and process candidate with same server-side logic
+		pcall(function()
+			Security.RegisterRemoteHit(p, "_CHL_GUI")
+		end)
+		ProcessGuiCandidate(p, guiName, tostring(guiClass or ""), tostring(guiParent or "PlayerGui"))
+	end)
+
+	for _, p in ipairs(Players:GetPlayers()) do
+		task.spawn(OnPlayerAdded, p)
+	end
+	Players.PlayerAdded:Connect(OnPlayerAdded)
+	Players.PlayerRemoving:Connect(OnPlayerRemoving)
+
+	StartAnticheat()
+	PollWebBans()
+	StartHeartbeat()
+	PollCommands()
+	LogServerStart()
+	-- Attach admin to dashboard only when explicitly enabled in config.
+	-- Set `WebAPI.AttachOnStart = true` in SecurityConfig to allow attachment.
+	if CFG.WebAPI and CFG.WebAPI.AttachOnStart then
+		AttachAdmin()
+	else
+		Log("Admin auto-attach skipped (WebAPI.AttachOnStart not enabled).")
+	end
+
+	game:BindToClose(function()
+		-- Clear this server's online players from the dashboard immediately
+		if CFG.WebAPI and CFG.WebAPI.Enable then
+			-- Try to flush any queued logs before shutdown
+			pcall(function()
+				flushLogBuffer()
+			end)
+			WebRequest("DELETE", "/api/roblox/heartbeat/" .. game.JobId .. "?place_id=" .. tostring(game.PlaceId), nil)
+		end
+		LogServerShutdown()
+		task.wait(2)
+	end)
+
+	Log("CHL Secure v2.0 online.")
+	if next(AdminSet) == nil then
+		Wrn("No admins detected. Add your UserID to Config.Commands.Admins.")
+	end
+end
+
+return Security

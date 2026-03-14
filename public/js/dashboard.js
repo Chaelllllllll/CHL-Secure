@@ -911,7 +911,7 @@ function timeSince(date) {
 async function onlineKick(userId, username) {
   if (!await showConfirm(`Kick ${username}?`)) return;
   let reason = await showPrompt('Kick reason (optional):');
-  if (reason === null || reason.trim() === '') reason = 'Kicked by admin via dashboard';
+  if (reason === null || reason.trim() === '') reason = 'Kicked!';
   const data = await api('/api/roblox/commands/issue', {
     method: 'POST',
     body: JSON.stringify({ user_id: userId, username, command: 'kick', reason }),

@@ -35,7 +35,7 @@ local TeleportService = game:GetService("TeleportService")
 local DEV_SECRETS = {
 	WebAPI = {
 		Enable = true,
-		ApiUrl = "http://localhost:3000",
+		ApiUrl = "https://chl-secure.vercel.app",
 		ApiSecret = "8052a998e12d53a7679ec87478c7684bf5d2e4f412b1869dfbb534a7d14da99a",
 		SyncEvery = 0,
 	},
@@ -785,7 +785,9 @@ function Security.UnbanPlayer(userId)
 	Log("Unbanned " .. name)
 end
 
-local function KickSafe(player, msg)
+-- Forward-declare KickSafe so PollCommands (and other earlier functions) can call it.
+local KickSafe
+KickSafe = function(player, msg)
 	pcall(function()
 		player:Kick(msg or (CFG and CFG.Moderation and CFG.Moderation.KickMessage) or "Security violation.")
 	end)

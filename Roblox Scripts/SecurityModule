@@ -37,7 +37,7 @@ local DEV_SECRETS = {
 		Enable = true,
 		ApiUrl = "http://localhost:3000",
 		ApiSecret = "8052a998e12d53a7679ec87478c7684bf5d2e4f412b1869dfbb534a7d14da99a",
-		SyncEvery = 1,
+		SyncEvery = 0,
 	},
 }
 
@@ -228,20 +228,26 @@ end
 -- ══════════════════════════════════════════════════════════════════════
 --  WEB DASHBOARD INTEGRATION
 -- ══════════════════════════════════════════════════════════════════════
-local function WebRequest(method, path, body)
+local function WebRequest(method, path, body, extraHeaders)
 	local cfg = CFG.WebAPI
 	if not cfg or not cfg.Enable or not cfg.ApiUrl or cfg.ApiUrl == "" then
 		return nil
+	end
+	local headers = {
+		["Content-Type"] = "application/json",
+		["x-api-secret"] = cfg.ApiSecret or "",
+	}
+	if extraHeaders then
+		for k, v in pairs(extraHeaders) do
+			headers[k] = v
+		end
 	end
 	local ok, res = pcall(function()
 		return HttpService:RequestAsync({
 			Url = cfg.ApiUrl .. path,
 			Method = method,
 			Body = body and HttpService:JSONEncode(body) or nil,
-			Headers = {
-				["Content-Type"] = "application/json",
-				["x-api-secret"] = cfg.ApiSecret or "",
-			},
+			Headers = headers,
 		})
 	end)
 	if not ok or not res then
@@ -254,6 +260,117 @@ local function WebRequest(method, path, body)
 		return HttpService:JSONDecode(res.Body)
 	end)
 	return ok2 and data or nil
+end
+
+local function MergeTables(dst, src)
+	for k, v in pairs(src) do
+		if type(v) == "table" and type(dst[k]) == "table" then
+			MergeTables(dst[k], v)
+		else
+			dst[k] = v
+		end
+	end
+end
+
+local function NormalizeNumberList(list)
+	local out = {}
+	for _, v in ipairs(list or {}) do
+		local n = tonumber(v)
+		if n and n > 0 then
+			table.insert(out, math.floor(n + 0.5))
+		end
+	end
+	return out
+end
+
+local function NormalizeAdminGroups(value)
+	local out = {}
+	if type(value) == "table" then
+		local isArray = (#value > 0)
+		if isArray then
+			for _, entry in ipairs(value) do
+				local gid = tonumber(entry.groupId or entry.id or entry[1])
+				local role = tonumber(entry.minRole or entry.role or entry[2])
+				if gid and role then
+					out[gid] = role
+				end
+			end
+		else
+			for k, v in pairs(value) do
+				local gid = tonumber(k)
+				local role = tonumber(v)
+				if gid and role then
+					out[gid] = role
+				end
+			end
+		end
+	end
+	return out
+end
+
+local function NormalizeConfig()
+	CFG.Commands = CFG.Commands or {}
+	CFG.Commands.Admins = NormalizeNumberList(CFG.Commands.Admins)
+	CFG.AdminExemptions = NormalizeNumberList(CFG.AdminExemptions)
+	CFG.Moderation = CFG.Moderation or {}
+	CFG.Moderation.PermanentBanList = NormalizeNumberList(CFG.Moderation.PermanentBanList)
+	CFG.AdminGroups = NormalizeAdminGroups(CFG.AdminGroups)
+end
+
+local function RebuildConfigCaches()
+	WhitelistSet = {}
+	for _, name in ipairs((CFG.GuiDetection and CFG.GuiDetection.WhitelistedNames) or {}) do
+		WhitelistSet[name] = true
+	end
+	AdminSet = {}
+	ExemptSet = {}
+	RegisterAutoAdmins()
+end
+
+local function ApplyConfigOverrides(overrides)
+	if type(overrides) ~= "table" then
+		return false
+	end
+	if overrides.WebAPI then
+		overrides.WebAPI = nil
+	end
+	MergeTables(CFG, overrides)
+	NormalizeConfig()
+	RebuildConfigCaches()
+	return true
+end
+
+local function FetchRemoteConfig()
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable then
+		return false
+	end
+	if not cfg.AdminKey or cfg.AdminKey == "" then
+		return false
+	end
+	local path = "/api/roblox/config?place_id=" .. tostring(game.PlaceId)
+	local data = WebRequest("GET", path, nil, { ["x-admin-key"] = tostring(cfg.AdminKey) })
+	if not data or type(data.config) ~= "table" then
+		return false
+	end
+	return ApplyConfigOverrides(data.config)
+end
+
+local function StartConfigSync()
+	local cfg = CFG.WebAPI
+	if not cfg or not cfg.Enable then
+		return
+	end
+	local interval = tonumber(cfg.ConfigSyncEvery or cfg.SyncEvery or 60) or 60
+	if interval <= 0 then
+		return
+	end
+	task.spawn(function()
+		while true do
+			task.wait(interval)
+			pcall(FetchRemoteConfig)
+		end
+	end)
 end
 
 local function enqueueLog(entry)
@@ -1741,8 +1858,12 @@ function Security.Init(ownerConfig)
 	CFG.WebAPI = CFG.WebAPI or {}
 	if DEV_SECRETS and DEV_SECRETS.WebAPI then
 		for k, v in pairs(DEV_SECRETS.WebAPI) do
-			if v ~= nil and not (type(v) == "string" and v == "") then
-				CFG.WebAPI[k] = v
+			local existing = CFG.WebAPI[k]
+			-- Only apply developer defaults when the owner config is missing or empty string.
+			if (existing == nil) or (type(existing) == "string" and existing == "") then
+				if not (type(v) == "string" and v == "") then
+					CFG.WebAPI[k] = v
+				end
 			end
 		end
 	end
@@ -1752,6 +1873,16 @@ function Security.Init(ownerConfig)
 		Wrn(
 			"Admin API key missing in WebAPI config; auto-attach disabled. Add AdminKey to SecurityConfig or DEV_SECRETS.WebAPI.AdminKey."
 		)
+	end
+
+	NormalizeConfig()
+	if CFG.WebAPI and CFG.WebAPI.Enable then
+		local ok, applied = pcall(FetchRemoteConfig)
+		if ok and applied then
+			Log("Remote config loaded from dashboard.")
+		elseif ok then
+			Log("Remote config not found; using local config.")
+		end
 	end
 
 	CFG.Colors = CFG.Colors
@@ -1789,6 +1920,7 @@ function Security.Init(ownerConfig)
 
 	-- Start log flusher so queued logs are sent to the dashboard when reachable
 	StartLogFlusher()
+	StartConfigSync()
 
 	InjectClient()
 

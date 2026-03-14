@@ -8,6 +8,8 @@ const authRoutes       = require('./routes/auth');
 const logsRoutes       = require('./routes/logs');
 const moderationRoutes = require('./routes/moderation');
 const robloxRoutes     = require('./routes/roblox');
+const paymentsRoutes   = require('./routes/payments');
+const configRoutes     = require('./routes/config');
 
 const app  = express();
 const PORT = process.env.PORT || 3000;
@@ -51,6 +53,8 @@ app.use('/api/auth',       authLimiter,   authRoutes);
 app.use('/api/logs',       apiLimiter,    logsRoutes);
 app.use('/api/moderation', apiLimiter,    moderationRoutes);
 app.use('/api/roblox',     robloxLimiter, robloxRoutes);
+app.use('/api/payments',   apiLimiter,    paymentsRoutes);
+app.use('/api/config',     apiLimiter,    configRoutes);
 
 // ── HEALTH CHECK ───────────────────────────────────────────────────
 app.get('/api/health', (req, res) => {

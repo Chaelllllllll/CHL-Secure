@@ -90,3 +90,8 @@ create index if not exists fingerprints_place_id_idx
 
 -- Ensure admin api_key index
 CREATE UNIQUE INDEX IF NOT EXISTS admins_api_key_idx ON admins(api_key);
+
+-- Security configs table removed: configuration is now kept in the
+-- project's SecurityConfig ModuleScript instead of being stored server-side.
+-- If you need to reintroduce DB-backed configs, re-add the create table
+-- and index statements above.

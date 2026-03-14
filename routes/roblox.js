@@ -5,6 +5,12 @@ const { requireRobloxSecret, requireAuth, requireRole } = require('../middleware
 
 const router = express.Router();
 
+// ── GET /api/roblox/config — fetch security config for a place
+router.get('/config', requireRobloxSecret, async (req, res) => {
+  // Disabled: security config is now managed only in the SecurityConfig ModuleScript.
+  return res.status(410).json({ error: 'Disabled: security config managed in SecurityConfig ModuleScript.' });
+});
+
 // ── POST /api/roblox/log
 router.post('/log', requireRobloxSecret, async (req, res) => {
   const { type, gameName, placeId, jobId, timestamp, data } = req.body;

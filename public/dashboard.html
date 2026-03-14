@@ -5,107 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CHL Secure — Dashboard</title>
 <script src="https://cdn.tailwindcss.com"></script>
-<script>tailwind.config={darkMode:'class'}</script>
-<style>
-  *{box-sizing:border-box}
-  body{background:#0a0f1e;font-family:'Inter',system-ui,sans-serif;color:#f1f5f9}
-  ::-webkit-scrollbar{width:6px;height:6px}
-  ::-webkit-scrollbar-track{background:#0f172a}
-  ::-webkit-scrollbar-thumb{background:#334155;border-radius:3px}
-  .sidebar{background:#0f172a;border-right:1px solid #1e293b;width:240px;flex-shrink:0}
-  .main{background:#0a0f1e;flex:1;overflow:hidden}
-  .card{background:#0f172a;border:1px solid #1e293b;border-radius:12px}
-  .input-field{background:#1e293b;border:1px solid #334155;color:#f1f5f9;border-radius:8px;padding:8px 12px;font-size:13px;transition:border-color .2s;outline:none}
-  .input-field:focus{border-color:#6366f1}
-  /* API key row - keep input flexible and buttons accessible on mobile */
-  .api-key-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-  .api-key-row .input-field{flex:1 1 auto;min-width:0}
-  .api-key-row .btn-ghost,.api-key-row .btn-danger{flex:0 0 auto}
-  @media (max-width:520px){
-    .api-key-row{align-items:stretch}
-    .api-key-row .input-field{flex-basis:100%}
-    .api-key-row .btn-ghost,.api-key-row .btn-danger{width:100%;flex-basis:100%}
-  }
-  .btn-primary{background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
-  .btn-primary:hover{opacity:.9;transform:translateY(-1px)}
-  .btn-danger{background:#7f1d1d;border:1px solid #991b1b;color:#fca5a5;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
-  .btn-danger:hover{background:#991b1b}
-  .btn-success{background:#14532d;border:1px solid #166534;color:#86efac;border-radius:8px;padding:8px 16px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
-  .btn-success:hover{background:#166534}
-  .btn-ghost{background:transparent;border:1px solid #334155;color:#94a3b8;border-radius:8px;padding:7px 14px;font-size:13px;cursor:pointer;transition:all .2s}
-  .btn-ghost:hover{border-color:#6366f1;color:#a5b4fc}
-  .nav-item{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:8px;cursor:pointer;transition:all .2s;color:#64748b;font-size:14px;font-weight:500;border:none;background:transparent;width:100%;text-align:left}
-  .nav-item:hover{background:#1e293b;color:#cbd5e1}
-  .nav-item.active{background:rgba(99,102,241,.15);color:#a5b4fc;border-left:3px solid #6366f1}
-  .badge{display:inline-flex;align-items:center;justify-content:center;padding:2px 8px;border-radius:9999px;font-size:11px;font-weight:600}
-  .badge-red{background:#450a0a;color:#fca5a5;border:1px solid #7f1d1d}
-  .badge-green{background:#052e16;color:#86efac;border:1px solid #14532d}
-  .badge-yellow{background:#451a03;color:#fdba74;border:1px solid #7c2d12}
-  .badge-purple{background:#2e1065;color:#c4b5fd;border:1px solid #5b21b6}
-  .badge-blue{background:#0c1a4b;color:#93c5fd;border:1px solid #1e3a8a}
-  .badge-gray{background:#1e293b;color:#94a3b8;border:1px solid #334155}
-  .log-row{border-bottom:1px solid #1e293b;transition:background .1s}
-  .log-row:hover{background:#111827}
-  .stat-card{background:linear-gradient(135deg,rgba(15,23,42,.9),rgba(30,41,59,.5));border:1px solid #1e293b;border-radius:12px;padding:20px}
-  .modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:50;display:flex;align-items:center;justify-content:center;padding:16px}
-  .modal{background:#0f172a;border:1px solid #334155;border-radius:16px;padding:24px;width:100%;max-width:480px;z-index:51}
-  .tag-filter{padding:5px 12px;border-radius:20px;font-size:12px;cursor:pointer;border:1px solid #334155;background:#1e293b;color:#64748b;transition:all .15s}
-  .tag-filter.active{border-color:#6366f1;background:rgba(99,102,241,.15);color:#a5b4fc}
-  .tag-filter:hover{border-color:#4f46e5;color:#c7d2fe}
-  @keyframes fadeIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-  .fade-in{animation:fadeIn .2s ease-out}
-  .pulse-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;animation:pulseDot 2s infinite}
-  @keyframes pulseDot{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,.4)}50%{box-shadow:0 0 0 6px rgba(34,197,94,0)}}
-  select{background:#1e293b;color:#f1f5f9;border:1px solid #334155}
-  /* Mobile responsiveness */
-  .mobile-toggle{display:none;align-items:center;justify-content:center;padding:6px;border-radius:8px;border:1px solid #334155;background:transparent;color:#94a3b8;cursor:pointer}
-  .mobile-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:55;display:none}
-
-  /* Action buttons - consistent across all screen sizes */
-  .action-cell{display:flex;gap:8px;flex-wrap:nowrap;align-items:center;justify-content:flex-start}
-  .action-btn{display:inline-flex;align-items:center;gap:4px;border-radius:6px;padding:6px 12px;font-size:13px;font-weight:500;border:1px solid #334155;cursor:pointer;transition:all .2s ease;white-space:nowrap;flex-shrink:0;min-height:32px}
-  .action-btn:hover{transform:translateY(-1px);box-shadow:0 2px 8px rgba(0,0,0,0.3)}
-  .action-btn.base{background:#1e293b;color:#f1f5f9;border-color:#334155}
-  .action-btn.base:hover{background:#2d3748;border-color:#4a5568}
-  .action-btn.ban-btn{background:#dc2626;border-color:#b91c1c;color:#fff}
-  .action-btn.ban-btn:hover{background:#b91c1c;border-color:#ef4444;transform:translateY(-1px)}
-  .action-btn.delete-btn{background:#374151;border-color:#4b5563;color:#f1f5f9}
-  .action-btn.delete-btn:hover{background:#4b5563;border-color:#6b7280}
-  .action-btn.unban-btn{background:#059669;border-color:#047857;color:#d1fae5}
-  .action-btn.unban-btn:hover{background:#047857;border-color:#059669}
-  .action-btn.kick-btn{background:#d97706;border-color:#b45309;color:#fff}
-  .action-btn.kick-btn:hover{background:#b45309;border-color:#d97706}
-
-  @media (max-width:900px){
-    .sidebar{position:fixed;left:-280px;top:0;height:100vh;width:240px;z-index:60;transition:left .2s ease;box-shadow:8px 0 24px rgba(2,6,23,0.6)}
-    .sidebar.open{left:0}
-    .main{margin-left:0;min-height:100vh;overflow:auto}
-    .card{padding:12px}
-    #contentArea{padding:12px}
-    .modal{max-width:calc(100% - 32px)}
-    .mobile-toggle{display:inline-flex}
-    .action-cell{overflow:auto;margin-top:0}
-    .action-cell::-webkit-scrollbar{height:6px}
-    table.responsive{width:100%;border-collapse:collapse;table-layout:auto;min-width:900px}
-    .overflow-x-auto{overflow-x:auto;-webkit-overflow-scrolling:touch}
-    table.responsive th, table.responsive td{padding:8px 8px;font-size:13px;vertical-align:middle}
-    .truncate, .max-w-xs{max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-    .action-label{display:inline-block}
-    #banSearch{flex-basis:100%;width:100%;min-width:0}
-    @media (max-width:420px){
-      .action-btn{padding:6px 10px;font-size:12px}
-      .truncate, .max-w-xs{max-width:160px}
-    }
-  }
-  /* prevent body scroll when sidebar open */
-  body.sidebar-open{overflow:hidden}
-</style>
+<link rel="stylesheet" href="/css/dashboard.css">
 </head>
 <body class="flex h-screen overflow-hidden">
 
-<!-- ── SIDEBAR ──────────────────────────────────────────────────── -->
 <aside class="sidebar flex flex-col" id="sidebar">
-  <!-- Logo -->
   <div class="p-5 border-b border-slate-800">
     <div class="flex items-center gap-3">
       <div class="w-9 h-9 rounded-xl bg-indigo-600 bg-opacity-25 border border-indigo-500 border-opacity-40 flex items-center justify-center flex-shrink-0">
@@ -123,7 +27,6 @@
     </div>
   </div>
 
-  <!-- Nav -->
   <nav class="flex-1 p-3 space-y-1 overflow-y-auto">
     <button class="nav-item active" onclick="showSection('overview')" data-section="overview">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"/></svg>
@@ -174,34 +77,21 @@
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
       GUI Injections
     </button>
+    <!-- Security Config removed: managed in SecurityConfig ModuleScript -->
     <button class="nav-item" onclick="showSection('settings')" data-section="settings">
       <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m0 14v1m8-8h1M3 12H2m15.364-6.364l.707.707M6.343 17.657l-.707.707M17.657 17.657l.707-.707M6.343 6.343l-.707-.707"/></svg>
       Account
     </button>
   </nav>
-
-  <!-- User info -->
-  <div class="p-3 border-t border-slate-800">
-    <div class="flex items-center gap-3 p-2 rounded-lg hover:bg-slate-800 cursor-pointer transition-colors">
-      <div class="w-8 h-8 rounded-full bg-indigo-700 flex items-center justify-center text-sm font-bold text-white" id="avatarInitial">?</div>
-      <div class="flex-1 min-w-0">
-        <div class="text-sm font-medium text-slate-200 truncate" id="sidebarUsername">Loading...</div>
-        <div class="text-xs text-slate-500" id="sidebarRole">—</div>
-      </div>
-      <button onclick="logout()" title="Logout" class="text-slate-600 hover:text-red-400 transition-colors">
-        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
-      </button>
-    </div>
+  
+  <div class="sidebar-footer">
+    <button onclick="logout()" class="btn-danger">Logout</button>
   </div>
 </aside>
 
-<!-- Mobile backdrop when sidebar open -->
 <div id="mobileOverlay" class="mobile-backdrop" onclick="toggleSidebarMobile(false)"></div>
 
-<!-- ── MAIN CONTENT ──────────────────────────────────────────────── -->
 <main class="main flex flex-col overflow-hidden">
-
-  <!-- Top bar -->
   <div class="flex items-center justify-between px-6 py-4 border-b border-slate-800 flex-shrink-0">
     <div class="flex items-center gap-4">
       <button id="mobileNavBtn" class="mobile-toggle btn-ghost" onclick="toggleSidebarMobile()" aria-label="Menu">
@@ -215,22 +105,24 @@
     <div class="flex items-center gap-3">
       <button onclick="refreshCurrent()" class="btn-ghost flex items-center gap-2 text-xs">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-        Refresh
+        <span class="hidden sm:inline">Refresh</span>
+      </button>
+      <button onclick="window.location.href='https://paypal.me/chaelyoo'" class="btn-success flex items-center gap-2 text-xs">
+        <span class="w-3.5 h-3.5 flex items-center justify-center text-sm leading-none" aria-hidden="true">$</span>
+        <span class="hidden sm:inline">Donate</span>
       </button>
       <button onclick="openBanModal()" class="btn-primary flex items-center gap-2 text-xs">
         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
-        Ban Player
+        <span class="hidden sm:inline">Ban Player</span>
       </button>
     </div>
   </div>
 
-  <!-- Section content -->
   <div class="flex-1 overflow-y-auto p-6" id="contentArea">
     <div class="text-center py-20 text-slate-500">Loading...</div>
   </div>
 </main>
 
-<!-- ── BAN MODAL ──────────────────────────────────────────────────── -->
 <div id="banModal" class="modal-overlay hidden">
   <div class="modal fade-in">
     <div class="flex items-center justify-between mb-5">
@@ -271,7 +163,6 @@
   </div>
 </div>
 
-<!-- ── UNBAN CONFIRM MODAL ──────────────────────────────────────── -->
 <div id="unbanModal" class="modal-overlay hidden">
   <div class="modal fade-in">
     <h3 class="text-lg font-bold text-white mb-2">Unban Player</h3>
@@ -283,8 +174,6 @@
     </div>
   </div>
   </div>
-
-  <!-- Confirm / Prompt Modal (replaces native confirm/prompt) -->
   <div id="confirmModal" class="modal-overlay hidden">
     <div class="modal fade-in">
       <div class="flex items-center justify-between mb-4">
@@ -304,10 +193,8 @@
     </div>
   </div>
 
-  <script>
-// ══════════════════════════════════════════════════════════════════
-//  STATE & AUTH
-// ══════════════════════════════════════════════════════════════════
+  <script src="/js/dashboard.js">
+window.PAYPAL_CLIENT_ID = 'ATB9HTxuC8UeetAhM4jegkvPoC6mltqb5hG1sINubqh2dc-DF7HgpYXY9xjfRE6LTQ7zBgLTMf8F6EAl';
 const TOKEN = localStorage.getItem('chl_token');
 const USER  = JSON.parse(localStorage.getItem('chl_user') || '{}');
 let currentSection = 'overview';
@@ -315,7 +202,6 @@ let unbanTargetId   = null;
 let currentPage     = 1;
 const PAGE_SIZE     = 50;
 
-// Page metadata used for titles/subtitles in the header
 const SECTION_META = {
   overview:  { title: 'Overview', subtitle: 'Welcome back' },
   logs:      { title: 'All Logs', subtitle: 'Recent events & activity' },
@@ -331,12 +217,10 @@ const SECTION_META = {
   settings:  { title: 'Account', subtitle: 'Your API key & settings' },
 };
 
-// Basic API helper for dashboard requests. Adds Authorization header and parses JSON.
 async function api(path, opts = {}) {
   try {
     const headers = Object.assign({}, opts.headers || {});
     if (TOKEN) headers['Authorization'] = 'Bearer ' + TOKEN;
-    // If body is an object, stringify it. If it's a string, assume caller formatted it.
     let body = opts.body;
     if (body && typeof body !== 'string') {
       headers['Content-Type'] = headers['Content-Type'] || 'application/json';
@@ -361,10 +245,17 @@ async function api(path, opts = {}) {
 
 if (!TOKEN) { window.location.href = '/'; }
 
-// Set sidebar user info
-document.getElementById('sidebarUsername').textContent = USER.username || '—';
-document.getElementById('sidebarRole').textContent     = USER.role     || '—';
-document.getElementById('avatarInitial').textContent   = (USER.username||'?')[0].toUpperCase();
+function updateUserDisplays() {
+  const name = USER.username || '—';
+  const role = USER.role || '—';
+  const initial = (USER.username||'?')[0].toUpperCase();
+  const ids = ['sidebarUsername', 'accountUsername'];
+  ids.forEach(id => { const el = document.getElementById(id); if (el) el.textContent = name; });
+  ['sidebarRole','accountRole'].forEach(id => { const el = document.getElementById(id); if (el) el.textContent = role; });
+  const a = document.getElementById('avatarInitial'); if (a) a.textContent = initial;
+  const aa = document.getElementById('accountAvatar'); if (aa) aa.textContent = initial;
+}
+updateUserDisplays();
 
 function logout() {
   localStorage.removeItem('chl_token');
@@ -372,14 +263,12 @@ function logout() {
   window.location.href = '/';
 }
 
-// ── Real-time logs (SSE) and utilities
 async function deleteLog(id) {
   if (!id) return;
   if (!await showConfirm('Delete this log?')) return;
   const res = await api('/api/logs/' + id, { method: 'DELETE' });
   if (!res) { showToast('Failed to delete log', 'error'); return; }
   if (res.error) { showToast(res.error, 'error'); return; }
-  // Remove any rendered rows for this log id from the DOM
   try {
     const idStr = String(id);
     const rows = document.querySelectorAll('tr.log-row');
@@ -389,30 +278,24 @@ async function deleteLog(id) {
         r.remove(); removed++;
       }
     });
-    // If we're on the main logs view, reload to keep pagination accurate
     if (currentSection === 'logs') {
       await loadLogs(sectionToTypes(currentSection));
     } else if (removed === 0) {
-      // fallback: refresh the current section to reflect deletion
       refreshCurrent();
     }
-  } catch (e) { /* ignore DOM errors */ }
+  } catch (e) {}
   showToast('Log deleted', 'success');
 }
 
 function handleIncomingLog(log) {
   if (!log) return;
-  // If viewing the online servers list, refresh that view
   if (currentSection === 'online') { loadOnlineServers(); return; }
 
   const types = sectionToTypes(currentSection) || [];
-  // If we're not on a logs-like view, fall back to full refresh
   if (currentSection !== 'logs' && types.length === 0) { refreshCurrent(); return; }
 
-  // If the current section filters by types and this log doesn't match, ignore
   if (types.length > 0 && !types.includes(log.type)) return;
 
-  // Quick client-side filter matching (player search + date range)
   const playerSearch = document.getElementById('searchPlayer')?.value?.trim().toLowerCase() || '';
   if (playerSearch && !(log.player_name && log.player_name.toLowerCase().includes(playerSearch))) return;
   const from = document.getElementById('fromDate')?.value || '';
@@ -421,13 +304,11 @@ function handleIncomingLog(log) {
   if (from && created && created < new Date(from)) return;
   if (to && created && created > new Date(to + 'T23:59:59')) return;
 
-  // Only insert inline when the user is on the first page (most-recent)
   if (currentPage !== 1) {
     showToast('New logs available — go to All Logs to view.', 'success');
     return;
   }
 
-  // If we're on the logs view and on the first page, reload to show latest
   if (currentSection === 'logs') {
     loadLogs(sectionToTypes(currentSection));
   } else {
@@ -469,9 +350,6 @@ function sectionToTypes(section) {
 
 function refreshCurrent() { showSection(currentSection); }
 
-// ══════════════════════════════════════════════════════════════════
-//  OVERVIEW
-// ══════════════════════════════════════════════════════════════════
 async function renderOverview() {
   const content = document.getElementById('contentArea');
   content.innerHTML = '<div class="text-center py-20 text-slate-500">Loading stats...</div>';
@@ -492,6 +370,16 @@ async function renderOverview() {
   ];
 
   content.innerHTML = `
+    <div class="card p-4 mb-4">
+      <div class="flex items-center gap-3">
+        <div id="accountAvatar" class="w-10 h-10 rounded-full bg-indigo-700 flex items-center justify-center text-sm font-bold text-white">${(USER.username||'?')[0].toUpperCase()}</div>
+        <div>
+          <div id="accountUsername" class="text-sm font-semibold text-white">${USER.username || '—'}</div>
+          <div id="accountRole" class="text-xs text-slate-400">${USER.role || '—'}</div>
+        </div>
+        <div class="ml-auto"><button onclick="logout()" class="btn-ghost text-xs">Logout</button></div>
+      </div>
+    </div>
     <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
       ${statCards.map(c=>`
         <div class="stat-card border-l-4 ${c.color}">
@@ -506,16 +394,14 @@ async function renderOverview() {
       <div id="recentLogs">Loading...</div>
     </div>
   `;
-  // Load recent logs
+
+  try { updateUserDisplays(); } catch (e) { }
   const logs = await api('/api/logs?limit=15');
   if (logs && logs.logs) {
     document.getElementById('recentLogs').innerHTML = renderLogTable(logs.logs, false);
   }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  LOG RENDERING
-// ══════════════════════════════════════════════════════════════════
 const TYPE_BADGES = {
   join:            'badge-green',
   leave:           'badge-gray',
@@ -593,7 +479,6 @@ function fmtDate(iso) {
 }
 function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
-// Selection helpers for batch delete
 function updateSelectedCount() {
   const cnt = document.querySelectorAll('input.log-select:checked').length;
   const el = document.getElementById('selectedCount'); if (el) el.textContent = `${cnt} selected`;
@@ -628,18 +513,15 @@ async function batchDeleteSelected() {
   const res = await api('/api/logs/batch-delete', { method: 'POST', body: JSON.stringify({ ids: selected }) });
   if (!res) { showToast('Failed to delete logs', 'error'); if (btn) { btn.disabled = false; btn.textContent = prevText; } return; }
   if (res.error) { showToast(res.error, 'error'); if (btn) { btn.disabled = false; btn.textContent = prevText; } return; }
-  // remove rows from DOM
   selected.forEach(id => {
     const row = document.querySelector(`tr.log-row[data-log-id="${id}"]`);
     if (row) row.remove();
   });
   showToast(`Deleted ${selected.length} logs`, 'success');
-  // refresh to keep pagination consistent
   await loadLogs(sectionToTypes(currentSection));
   if (btn) { btn.disabled = false; btn.textContent = prevText; }
 }
 
-// Mobile sidebar toggle
 function toggleSidebarMobile(open) {
   const sb = document.querySelector('.sidebar');
   const overlay = document.getElementById('mobileOverlay');
@@ -651,12 +533,45 @@ function toggleSidebarMobile(open) {
     sb.classList.add('open');
     if (overlay) overlay.style.display = 'block';
     bodyEl.classList.add('sidebar-open');
+    const userCard = sb.querySelector('.sidebar-user-card');
+    if (userCard) userCard.style.display = 'flex';
   } else {
     sb.classList.remove('open');
     if (overlay) overlay.style.display = 'none';
     bodyEl.classList.remove('sidebar-open');
   }
 }
+
+function syncSidebarState() {
+  const sb = document.querySelector('.sidebar');
+  const isMobile = window.innerWidth < 900;
+  if (!sb) return;
+  
+  if (!isMobile) {
+    sb.classList.remove('open');
+    document.body.classList.remove('sidebar-open');
+    const overlay = document.getElementById('mobileOverlay');
+    if (overlay) overlay.style.display = 'none';
+    const userCard = sb.querySelector('.sidebar-user-card');
+    if (userCard) {
+      userCard.style.display = 'flex';
+      userCard.style.flexDirection = 'row';
+    }
+  } else {
+    const userCard = sb.querySelector('.sidebar-user-card');
+    if (userCard) userCard.style.display = 'flex';
+  }
+  
+  const usernameEl = document.getElementById('sidebarUsername');
+  const roleEl = document.getElementById('sidebarRole');
+  if (usernameEl && roleEl) {
+    usernameEl.style.opacity = '1';
+    roleEl.style.opacity = '1';
+  }
+}
+
+window.addEventListener('resize', syncSidebarState);
+syncSidebarState();
 
 async function renderLogs(types=[]) {
   const content = document.getElementById('contentArea');
@@ -713,8 +628,7 @@ async function loadLogs(types=[]) {
   const data = await api(url);
   if (!data) return;
   document.getElementById('logsTable').innerHTML = renderLogTable(data.logs||[], true);
-  // Ensure selection UI is reset/updated for newly rendered rows
-  try { updateSelectedCount(); } catch (e) { /* ignore */ }
+  try { updateSelectedCount(); } catch (e) {  }
   renderPagination(data.pagination, types);
 }
 
@@ -741,9 +655,6 @@ function changePage(delta, types) {
   loadLogs(types);
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  BAN MANAGER
-// ══════════════════════════════════════════════════════════════════
 async function renderBans() {
   const content = document.getElementById('contentArea');
   content.innerHTML = `
@@ -845,9 +756,6 @@ function renderBansPagination(pg) {
 }
 function changeBanPage(delta) { currentPage=Math.max(1,currentPage+delta); loadBans(); }
 
-// ══════════════════════════════════════════════════════════════════
-//  BAN MODAL
-// ══════════════════════════════════════════════════════════════════
 function openBanModal() {
   document.getElementById('banModal').classList.remove('hidden');
   document.getElementById('banModalAlert').classList.add('hidden');
@@ -898,9 +806,6 @@ async function submitBan() {
   if (currentSection === 'bans') loadBans();
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  UNBAN MODAL
-// ══════════════════════════════════════════════════════════════════
 function openUnbanModal(uid, name) {
   unbanTargetId = uid;
   document.getElementById('unbanName').textContent=name;
@@ -926,11 +831,9 @@ async function confirmUnban() {
   if (currentSection==='bans') loadBans();
 }
 
-// Close modals on background click
 document.getElementById('banModal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeBanModal(); });
 document.getElementById('unbanModal').addEventListener('click',e=>{ if(e.target===e.currentTarget) closeUnbanModal(); });
 
-// Generic confirm/prompt modal (Tailwind-styled)
 function showConfirm(message) {
   return new Promise(resolve => {
     const modal = document.getElementById('confirmModal');
@@ -939,7 +842,6 @@ function showConfirm(message) {
     const btnConfirm = document.getElementById('confirmModalConfirmBtn');
     const btnCancel = document.getElementById('confirmModalCancelBtn');
     const btnClose = document.getElementById('confirmModalClose');
-    // reset handlers
     btnConfirm.onclick = null; btnCancel.onclick = null; btnClose.onclick = null;
     msgEl.textContent = message || 'Are you sure?';
     input.classList.add('hidden'); input.value = '';
@@ -971,14 +873,11 @@ function showPrompt(message, defaultValue='') {
   });
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  THUMBNAIL CACHE + HELPER
-// ══════════════════════════════════════════════════════════════════
 const thumbCache = {};
 
 async function getThumb(userId) {
   if (thumbCache[userId] !== undefined) return thumbCache[userId];
-  thumbCache[userId] = null; // prevent duplicate fetches
+  thumbCache[userId] = null;
   try {
     const d = await api(`/api/roblox/thumbnail/${userId}`);
     thumbCache[userId] = d?.imageUrl || null;
@@ -989,7 +888,6 @@ async function getThumb(userId) {
 function avatarEl(userId, username, size=40) {
   const initials = (username||'?')[0].toUpperCase();
   const id = `thumb-${userId}-${Math.random().toString(36).slice(2,6)}`;
-  // Render initials first, then swap to image when loaded
   setTimeout(async () => {
     const url = await getThumb(userId);
     const el  = document.getElementById(id);
@@ -1003,9 +901,6 @@ function avatarEl(userId, username, size=40) {
     font-weight:600;flex-shrink:0;">${initials}</div>`;
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  ONLINE SERVERS (list view) + Server detail view
-// ══════════════════════════════════════════════════════════════════
 let onlineRefreshTimer = null;
 
 async function renderOnline() {
@@ -1034,7 +929,6 @@ async function loadOnlineServers() {
   if (!el) return;
   const servers = data?.servers || [];
 
-  // Update sidebar badge to show servers count
   const badge = document.getElementById('onlineCountBadge');
   if (badge) {
     badge.textContent = servers.length;
@@ -1165,87 +1059,6 @@ function showToast(msg, type='success') {
   setTimeout(() => { el.style.opacity='0'; setTimeout(()=>el.remove(),300); }, 3500);
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  DOCS / HELP
-// ══════════════════════════════════════════════════════════════════
-function renderDocs() {
-  const content = document.getElementById('contentArea');
-  content.innerHTML = `
-    <div class="card p-6 mb-4">
-      <h3 class="text-lg font-semibold text-white mb-2">Getting Started — Quick Setup</h3>
-      <ol class="text-sm text-slate-300 pl-5 space-y-2">
-        <li><strong>Generate an Admin API Key:</strong> Open <em>Account</em> → click <em>Regenerate</em> to create your admin key (it will be copied to clipboard).</li>
-        <li><strong>Configure your game:</strong> Add the AdminKey and ApiUrl to <em>SecurityConfig.lua</em> or use DEV_SECRETS if you are the package developer.</li>
-        <li><strong>Install CHL Secure:</strong> Create a ModuleScript named <code>CHL_Secure</code> and paste the provided <em>SecurityModule</em> (developer file). Inside it, add a LocalScript named <code>_CHL_Client</code> containing the client code.</li>
-      </ol>
-    </div>
-
-    <div class="card p-6 mb-4">
-      <h4 class="text-md font-semibold text-white mb-2">Example SecurityConfig snippet</h4>
-      <div class="text-xs text-slate-400 mb-3">Place this in your game's <em>SecurityConfig.lua</em> (owner-visible config):</div>
-      <pre class="p-3 rounded bg-slate-900 text-sm overflow-auto" style="border:1px solid #1e293b"><code>return {
-  GameName = "My Game",
-  WebAPI = {
-    Enable = true,
-    ApiUrl = "https://your-dashboard.example",
-    ApiSecret = "YOUR_API_SECRET",
-    AdminKey = "YOUR_ADMIN_KEY",
-    AttachOnStart = true,
-    AllowAllLogs = true,
-    AllowLifecycleLogs = false,
-  },
-  GuiDetection = {
-    Enable = true,
-    ConfirmBeforeAct = true,
-    WhitelistedNames = {"HealthBar","Inventory"},
-  },
-}
-</code></pre>
-    </div>
-
-    <div class="card p-6 mb-4">
-      <h4 class="text-md font-semibold text-white mb-2">Realtime & Testing</h4>
-      <p class="text-sm text-slate-300">The dashboard receives live logs via Server-Sent Events (SSE). In your browser this is automatic after login. To test server log ingestion, you can POST a test log from your server using the <code>x-api-secret</code> header:</p>
-      <pre class="p-3 rounded bg-slate-900 text-sm overflow-auto" style="border:1px solid #1e293b"><code>curl -X POST 'https://your-dashboard.example/api/roblox/log' \
-  -H 'Content-Type: application/json' \
-  -H 'x-api-secret: YOUR_API_SECRET' \
-  -d '{"type":"test","gameName":"My Game","placeId":"12345","timestamp":1620000000,"data":{"message":"Hello dashboard"}}'
-</code></pre>
-    </div>
-
-    <div class="card p-6 mb-4">
-      <h4 class="text-md font-semibold text-white mb-2">Important Config Flags</h4>
-      <ul class="text-sm text-slate-300 pl-5 space-y-2">
-        <li><strong>AttachOnStart</strong>: if true, the module will auto-attach your AdminKey to this place at server start.</li>
-        <li><strong>AllowAllLogs</strong>: when enabled in DEV_SECRETS or WebAPI, CHL will send most events to the dashboard.</li>
-        <li><strong>AllowLifecycleLogs</strong>: controls server_start/server_stop lifecycle events (keep off if you don't want those).</li>
-      </ul>
-    </div>
-
-    <div class="card p-6 mb-4">
-      <h4 class="text-md font-semibold text-white mb-2">GUI Detection</h4>
-      <p class="text-sm text-slate-300">The system detects non-whitelisted GUIs. If <code>ConfirmBeforeAct</code> is true, the server waits for a second sighting before acting (reduces false positives). To whitelist safe GUIs, add their names to <code>GuiDetection.WhitelistedNames</code> in your config.</p>
-    </div>
-
-    <div class="card p-6 mb-4">
-      <h4 class="text-md font-semibold text-white mb-2">Troubleshooting</h4>
-      <ul class="text-sm text-slate-300 pl-5 space-y-2">
-        <li><strong>No logs:</strong> verify <code>WebAPI.Enable</code>, correct <code>ApiUrl</code>, and that the server's <code>x-api-secret</code> matches <code>DEV_SECRETS.WebAPI.ApiSecret</code> or your SecurityConfig value.</li>
-        <li><strong>SSE not connecting:</strong> ensure the browser can reach <code>/api/logs/stream?token=...</code> and that the token is valid (EventSource uses query tokens).</li>
-        <li><strong>Dashboard shows Overview after refresh:</strong> your last section is now persisted; if not, clear site data or ensure cookies/localStorage enabled.</li>
-      </ul>
-    </div>
-
-    <div class="text-xs text-slate-500">Need more? Contact support or check the repo README for developer-level instructions.</div>
-  `;
-  // Scroll to top of content area for convenience
-  document.getElementById('contentArea').scrollTop = 0;
-}
-
-
-// ══════════════════════════════════════════════════════════════════
-//  SETTINGS
-// ══════════════════════════════════════════════════════════════════
 async function renderSettings() {
   const content = document.getElementById('contentArea');
   content.innerHTML = '<div class="text-center py-20 text-slate-500">Loading account...</div>';
@@ -1289,7 +1102,6 @@ async function regenerateApiKey() {
   }
 }
 
-// Start Server-Sent Events connection (reconnects on error)
 function startSSE() {
   try {
     const tokenParam = TOKEN || '';
@@ -1299,7 +1111,7 @@ function startSSE() {
       try {
         const data = JSON.parse(ev.data);
         handleIncomingLog(data);
-      } catch (e) { /* ignore malformed messages */ }
+      } catch (e) {}
     };
     es.onerror = (err) => {
       console.error('SSE error', err);
@@ -1311,11 +1123,7 @@ function startSSE() {
   }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  INIT
-// ══════════════════════════════════════════════════════════════════
 document.getElementById('pageSubtitle').textContent = `Welcome back, ${USER.username||'admin'} (${USER.role||''})`;
-// Restore last-opened section from localStorage (fallback to overview)
 try {
   const start = localStorage.getItem('chl_section') || 'overview';
   showSection(start);

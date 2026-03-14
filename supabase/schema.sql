@@ -84,6 +84,11 @@ create trigger bans_updated_at
   before update on bans
   for each row execute function update_updated_at();
 
+-- ── SECURITY CONFIGS (removed)
+-- The `security_configs` table has been removed: configuration is now
+-- managed in the game's SecurityConfig ModuleScript rather than stored
+-- server-side. If you need to restore this table, re-add the block below.
+
 -- ── ROW LEVEL SECURITY (optional, enable if needed) ─────────────────
 -- alter table admins enable row level security;
 -- alter table logs   enable row level security;
